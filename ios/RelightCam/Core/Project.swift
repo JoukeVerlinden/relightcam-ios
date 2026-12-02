@@ -32,6 +32,8 @@ struct ProjectMeta: Codable {
     var lightsFrom: String?
     /// imported RTI: real size, mm per pixel (from its info.json)
     var pixelSizeMM: Double?
+    /// photos imported from Files: the file name each photo had before import, by its name in the project
+    var originalNames: [String: String]?
 }
 
 /// One capture session = one folder in Documents/Projects (visible in the Files app).
@@ -102,6 +104,25 @@ final class Project: Identifiable, Hashable {
         meta.lightsFrom = source
         save()
         return n
+    }
+
+    /// The project's .lp copy, kept when light directions come from an imported light file.
+    var lightFileURL: URL { url.appendingPathComponent("lights.lp") }
+
+    /// Light directions from a relight .lp file, after the capture (photos from another dome or camera).
+    /// Matches by image name when it can, otherwise line n = photo n (see LightFileMatch). Photos the file
+    /// has no light for are marked unusable. Keeps a copy of the file in the project when `text` is given.
+    @discardableResult
+    func applyLightFile(_ lights: LightPositions, text: String? = nil) throws -> LightFileMatch.Result {
+        let names = meta.frames.map { meta.originalNames?[$0] ?? $0 }
+        let r = try LightFileMatch.match(lights, photoNames: names)
+        meta.highlights = r.directions.map { d in
+            d.map { Highlight(x: 0, y: 0, valid: true, dir: $0) } ?? Highlight(x: 0, y: 0, valid: false, dir: [0, 0, 1])
+        }
+        meta.lightsFrom = lights.name
+        if let text { try? text.write(to: lightFileURL, atomically: true, encoding: .utf8) }
+        save()
+        return r
     }
 
     /// mm per pixel of the RTI (from the sphere diameter), for relight's pixelSizeInMM.

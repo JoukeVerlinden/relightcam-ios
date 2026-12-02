@@ -29,6 +29,8 @@ struct ProjectView: View {
     @State private var showViewer = false
     @State private var showSphere = false
     @State private var showCloth = false
+    @State private var importingLights = false
+    @State private var lightsNote: String?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -72,7 +74,7 @@ struct ProjectView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("\(project.usableIndices.count) of \(project.meta.frames.count) usable").font(.headline)
                                 if let from = project.meta.lightsFrom {
-                                    Text("From the light dome (\(from)): each dot is one LED seen from above. No sphere needed.")
+                                    Text("From the light positions in \(from): each dot is one light seen from above. No sphere needed.")
                                         .font(.caption).foregroundStyle(.secondary)
                                 } else {
                                     Text("Each dot is one light position seen from above. Good coverage = dots all around, at several heights.")
@@ -87,7 +89,20 @@ struct ProjectView: View {
                               systemImage: "circle.dashed")
                     }
                     .disabled(project.meta.frames.isEmpty)
-                } header: { Text("1 · Light directions") }
+                    Menu {
+                        Button { importingLights = true } label: { Label("From an .lp file…", systemImage: "doc.badge.plus") }
+                        Button { applyLights(Self.uaDomeLights, text: nil) } label: {
+                            Label(DomeMIDI.defaultLightsName, systemImage: "light.recessed")
+                        }
+                        .disabled(Self.uaDomeLights == nil)
+                    } label: {
+                        Label(project.meta.lightsFrom != nil ? "Use other light positions (.lp)" : "Use a dome's light positions (.lp)",
+                              systemImage: "light.recessed")
+                    }
+                    .disabled(project.meta.frames.isEmpty)
+                } header: { Text("1 · Light directions") } footer: {
+                    Text(lightsNote ?? "Photos taken in a dome, also with another camera: load the dome's .lp file instead of marking a sphere. Lines are matched to photos by file name, or else line 1 = photo 1, line 2 = photo 2, and so on.")
+                }
 
                 Section {
                     Picker("Basis", selection: $basis) {
@@ -166,6 +181,12 @@ struct ProjectView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(errorText ?? "") }
         .sheet(item: $share) { ShareSheet(url: $0.url) }
+        .fileImporter(isPresented: $importingLights, allowedContentTypes: [.item]) { result in
+            switch result {
+            case .success(let url): loadLightFile(url)
+            case .failure(let e): errorText = e.localizedDescription
+            }
+        }
         .fullScreenCover(isPresented: $showCapture) { CaptureView(project: project) }
         .navigationDestination(isPresented: $showViewer) { ViewerView(project: project) }
         .navigationDestination(isPresented: $showSphere) { SphereView(project: project) }
@@ -189,6 +210,41 @@ struct ProjectView: View {
             } catch {
                 await MainActor.run { exporting = false; errorText = error.localizedDescription }
             }
+        }
+    }
+
+    /// The bundled UAntwerpen dome (the same file the dome capture uses by default).
+    static let uaDomeLights: LightPositions? = {
+        guard let url = Bundle.main.url(forResource: "DomeDefault.lp", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        return try? LightPositions.parse(text, name: DomeMIDI.defaultLightsName)
+    }()
+
+    private func loadLightFile(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+                throw LightPositions.ParseError.empty
+            }
+            applyLights(try LightPositions.parse(text, name: url.lastPathComponent), text: text)
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func applyLights(_ lights: LightPositions?, text: String?) {
+        guard let lights else { return }
+        do {
+            let r = try project.applyLightFile(lights, text: text)
+            let n = project.meta.frames.count
+            let how = r.method == .names ? "matched by file name" : "line n = photo n"
+            lightsNote = r.matched == n
+                ? "\(lights.name): all \(n) photos got a light direction (\(how))."
+                : "\(lights.name): \(r.matched) of \(n) photos got a light direction (\(how)). The others are left out of the RTI."
+        } catch {
+            errorText = error.localizedDescription
         }
     }
 

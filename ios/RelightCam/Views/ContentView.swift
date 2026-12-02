@@ -49,7 +49,7 @@ struct ContentView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
                         Button { showPhotoPicker = true } label: { Label("Import from Photos", systemImage: "photo.on.rectangle") }
-                        Button { showFileImporter = true } label: { Label("Import from Files", systemImage: "folder") }
+                        Button { showFileImporter = true } label: { Label("Import from Files (photos, optionally with an .lp)", systemImage: "folder") }
                         Button { showRTIImporter = true } label: { Label("Import an RTI (relight .zip or folder)", systemImage: "cube.transparent") }
                         Button { Task { await makeDemo(.tablet) } } label: { Label("Demo capture: embossed tablet", systemImage: "wand.and.stars") }
                         Button { Task { await makeDemo(.textile) } } label: { Label("Demo capture: silk textile", systemImage: "wand.and.stars.inverse") }
@@ -74,7 +74,7 @@ struct ContentView: View {
             guard !items.isEmpty else { return }
             Task { await importPhotos(items); photoItems = [] }
         }
-        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.image, .item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { await importFiles(urls) } }
         }
         .sheet(isPresented: $showHelp) { HelpView() }
@@ -128,23 +128,46 @@ struct ContentView: View {
         finishImport(p, names: names)
     }
 
+    /// Photos from Files, optionally with a relight .lp (a dome's light positions): the photos then get their
+    /// light directions straight away, so no sphere is needed (see LightFileMatch).
     private func importFiles(_ urls: [URL]) async {
+        let lpURL = urls.first { $0.pathExtension.lowercased() == "lp" }
+        let images = urls.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) ?? false }
+        guard !images.isEmpty else {
+            errorText = "Choose the photos too, not only the .lp file. Or open a project and load the .lp there."
+            return
+        }
         guard let p = try? store.create(name: ProjectStore.timestampName("Import"), source: "files") else { return }
-        busy = "Importing \(urls.count) files…"
-        let sorted = urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        busy = "Importing \(images.count) files…"
+        let sorted = images.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         let dir = p.framesDir
-        let names: [String] = await Task.detached {
-            var names: [String] = []
+        let copied: [(String, String)] = await Task.detached {
+            var copied: [(String, String)] = []
             for (i, u) in sorted.enumerated() {
                 let ok = u.startAccessingSecurityScopedResource()
                 defer { if ok { u.stopAccessingSecurityScopedResource() } }
                 let name = String(format: "frame_%03d.%@", i, u.pathExtension.isEmpty ? "jpg" : u.pathExtension.lowercased())
-                if (try? FileManager.default.copyItem(at: u, to: dir.appendingPathComponent(name))) != nil { names.append(name) }
+                if (try? FileManager.default.copyItem(at: u, to: dir.appendingPathComponent(name))) != nil {
+                    copied.append((name, u.lastPathComponent))
+                }
             }
-            return names
+            return copied
         }.value
+        p.meta.originalNames = Dictionary(copied, uniquingKeysWith: { a, _ in a })
         busy = nil
-        finishImport(p, names: names)
+        finishImport(p, names: copied.map { $0.0 })
+        guard let lpURL, !p.meta.frames.isEmpty else { return }
+        let scoped = lpURL.startAccessingSecurityScopedResource()
+        defer { if scoped { lpURL.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: lpURL)
+            guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+                throw LightPositions.ParseError.empty
+            }
+            try p.applyLightFile(try LightPositions.parse(text, name: lpURL.lastPathComponent), text: text)
+        } catch {
+            errorText = "The photos were imported, but the .lp file couldn't be used: \(error.localizedDescription) You can load another .lp in the project."
+        }
     }
 
     /// An RTI in relight's web format (relightCam's own "Share RTI" zip, or relight-cli PTM/HSH output).
