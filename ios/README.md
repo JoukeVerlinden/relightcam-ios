@@ -65,8 +65,8 @@ beside it and the iPhone on top, wired by USB. One tap on the red button and rel
 in turn and takes one photo per LED.
 
 A light dome replaces the hand-held light with fixed LEDs that switch on one at a time, so a capture is
-faster and easier to repeat. relightCam drives the dome itself over **CoreMIDI**: choose **Dome** in the
-capture screen's interval menu, and the red button lights each LED in turn (MIDI note *n* = LED *n*) and
+faster and easier to repeat. relightCam drives the dome itself over **CoreMIDI**: choose **UA dome** in the
+capture settings (button left of the red button), and after the start timer the red button lights each LED in turn (MIDI note *n* = LED *n*) and
 takes one photo per LED, using the first camera frame exposed entirely under that LED. The dome's
 controller is an Arduino wired to the iPhone as a USB MIDI device. Each photo records its LED number and gets that
 LED's direction from the dome's light positions (a relight `.lp`; the current 24-LED dome is built in,

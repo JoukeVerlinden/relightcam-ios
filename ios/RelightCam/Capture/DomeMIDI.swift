@@ -20,8 +20,20 @@ final class DomeMIDI {
     /// nil sends to every output
     var selectedOutput: MIDIUniqueID? { didSet { defaults.set(selectedOutput.map { Int($0) }, forKey: "dome.output") } }
     var ledCount: Int { didSet { defaults.set(ledCount, forKey: "dome.ledCount") } }
-    /// how long each LED is lit before the exposure that is saved starts (the "flash" time)
-    var settleMS: Int { didSet { defaults.set(settleMS, forKey: "dome.settleMS") } }
+    /// how long each LED is lit before the exposure that is saved starts (the "flash" time);
+    /// never below `minSettleMS`, whichever way it is set
+    var settleMS: Int {
+        didSet {
+            if settleMS < Self.minSettleMS { settleMS = Self.minSettleMS }
+            defaults.set(settleMS, forKey: "dome.settleMS")
+        }
+    }
+    /// Shortest light time before a photo. The saved frame must start its exposure after the LED is
+    /// really on: Note On travels over USB MIDI and through the Arduino's loop and `strip.show()`, which
+    /// takes a few ms, and the frame wait only adds one exposure time as a margin (1 ms at 1/1000 s). 50 ms
+    /// covers that latency plus one full frame at 30 fps (33 ms), so the LED is steady for at least one
+    /// whole frame before the exposure that is kept.
+    static let minSettleMS = 50
     /// LED that stays on while framing, so focus and exposure can be set (0-based)
     var previewLED: Int { didSet { defaults.set(previewLED, forKey: "dome.previewLED") } }
     var previewOn: Bool { didSet { defaults.set(previewOn, forKey: "dome.previewOn") } }
@@ -56,7 +68,7 @@ final class DomeMIDI {
         self.defaults = defaults
         customLightsURL = lightsFile ?? Self.defaultCustomLightsURL
         ledCount = (defaults.object(forKey: "dome.ledCount") as? Int) ?? 24
-        settleMS = (defaults.object(forKey: "dome.settleMS") as? Int) ?? 200
+        settleMS = max(Self.minSettleMS, (defaults.object(forKey: "dome.settleMS") as? Int) ?? 200)
         previewLED = (defaults.object(forKey: "dome.previewLED") as? Int) ?? 0
         previewOn = (defaults.object(forKey: "dome.previewOn") as? Bool) ?? true
         velocity = (defaults.object(forKey: "dome.velocity") as? Int) ?? 127
@@ -267,7 +279,7 @@ final class DomeMIDI {
             if Task.isCancelled { reason = .cancelled; break }
             progress(n)
             ledOn(n)
-            try? await Task.sleep(for: .milliseconds(max(0, settleMS)))
+            try? await Task.sleep(for: .milliseconds(max(Self.minSettleMS, settleMS)))
             if Task.isCancelled { reason = .cancelled; break }
             let t = Date()
             guard await waitLit() else { reason = Task.isCancelled ? .cancelled : .noFrames; break }

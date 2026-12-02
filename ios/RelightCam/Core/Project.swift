@@ -34,6 +34,9 @@ struct ProjectMeta: Codable {
     var pixelSizeMM: Double?
     /// photos imported from Files: the file name each photo had before import, by its name in the project
     var originalNames: [String: String]?
+    /// capture run of each photo, by its name (1, 2, …: one press of the red button, or one visit to the
+    /// camera for single shots), so a run started by mistake can be deleted as a whole
+    var runs: [String: Int]?
 }
 
 /// One capture session = one folder in Documents/Projects (visible in the Files app).
@@ -144,6 +147,44 @@ final class Project: Identifiable, Hashable {
         meta.frames.append(name)
         if meta.frameWidth == 0 { meta.frameWidth = width; meta.frameHeight = height }
         save()
+    }
+
+    /// Deletes photos for good: their files, and everything kept per photo (light direction, exclusion,
+    /// LED, run, original name). The light composite is made again on the next sphere step. A built RTI
+    /// stays until it is rebuilt. Returns the deleted files' URLs.
+    @discardableResult
+    func deleteFrames(at indices: Set<Int>) -> [URL] {
+        let drop = indices.filter { meta.frames.indices.contains($0) }
+        guard !drop.isEmpty else { return [] }
+        let fm = FileManager.default
+        var removed: [URL] = []
+        for i in drop.sorted() {
+            let u = framesDir.appendingPathComponent(meta.frames[i])
+            try? fm.removeItem(at: u)
+            removed.append(u)
+            let name = meta.frames[i]
+            meta.leds?[name] = nil
+            meta.runs?[name] = nil
+            meta.originalNames?[name] = nil
+        }
+        let keep = meta.frames.indices.filter { !drop.contains($0) }
+        if let hs = meta.highlights, hs.count == meta.frames.count { meta.highlights = keep.map { hs[$0] } }
+        // exclusions are indices: move them along with the photos that remain
+        var newIndex: [Int: Int] = [:]
+        for (n, old) in keep.enumerated() { newIndex[old] = n }
+        meta.excluded = meta.excluded.compactMap { newIndex[$0] }
+        meta.frames = keep.map { meta.frames[$0] }
+        if meta.frames.isEmpty {
+            meta.frameWidth = 0
+            meta.frameHeight = 0
+            meta.highlights = nil
+            meta.lightsFrom = nil
+            meta.sphere = nil
+        }
+        meta.compositeCount = nil
+        try? fm.removeItem(at: compositeURL)
+        save()
+        return removed
     }
 
     /// First free frame index, so "add more photos" never overwrites.

@@ -30,6 +30,9 @@ struct ProjectView: View {
     @State private var showSphere = false
     @State private var showCloth = false
     @State private var importingLights = false
+    @State private var confirmDeleteProject = false
+    @Environment(ProjectStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @State private var lightsNote: String?
 
     var body: some View {
@@ -154,6 +157,14 @@ struct ProjectView: View {
             } header: { Text("Export") } footer: {
                 Text("Projects are also in the Files app under On My iPhone › relightCam › Projects.")
             }
+
+            Section {
+                Button(role: .destructive) { confirmDeleteProject = true } label: {
+                    Label("Delete this capture", systemImage: "trash")
+                }
+            } footer: {
+                Text("To delete only some photos, open Photos and tap Select.")
+            }
         }
         .onAppear {
             // recording hook: show the View section
@@ -181,6 +192,14 @@ struct ProjectView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(errorText ?? "") }
         .sheet(item: $share) { ShareSheet(url: $0.url) }
+        .confirmationDialog("Delete “\(project.meta.name)”?", isPresented: $confirmDeleteProject, titleVisibility: .visible) {
+            Button("Delete capture", role: .destructive) {
+                dismiss()
+                store.delete(project)
+            }
+        } message: {
+            Text("All \(project.meta.frames.count) photos, their light directions and the RTI are removed from this iPhone. This can't be undone.")
+        }
         .fileImporter(isPresented: $importingLights, allowedContentTypes: [.item]) { result in
             switch result {
             case .success(let url): loadLightFile(url)
@@ -284,6 +303,11 @@ struct FrameThumb: View {
     @State private var image: UIImage?
     private static let cache = NSCache<NSURL, UIImage>()
 
+    /// Drops cached thumbnails (deleted photos: a later photo may get the same file name).
+    static func forget(_ urls: [URL]) {
+        for u in urls { cache.removeObject(forKey: u as NSURL) }
+    }
+
     var body: some View {
         ZStack {
             Color.secondary.opacity(0.15)
@@ -304,11 +328,32 @@ struct FrameThumb: View {
 
 struct FramesView: View {
     @Bindable var project: Project
+    @State private var selecting = false
+    @State private var selected: Set<Int> = []
+    @State private var confirmDelete = false
     private let columns = [GridItem(.adaptive(minimum: 100), spacing: 6)]
+
+    struct CaptureRun: Identifiable {
+        let id: Int
+        /// indices of its photos in the project, in order
+        let photos: [Int]
+    }
+
+    /// capture runs in this project, in order
+    private var runs: [CaptureRun] {
+        guard let r = project.meta.runs else { return [] }
+        var by: [Int: [Int]] = [:]
+        for (i, f) in project.meta.frames.enumerated() { if let n = r[f] { by[n, default: []].append(i) } }
+        return by.keys.sorted().map { CaptureRun(id: $0, photos: by[$0]!) }
+    }
 
     var body: some View {
         ScrollView {
-            if project.lightsAreCurrent {
+            if selecting {
+                Text("Tap photos to select them, or pick a whole capture run with Select. Deleting removes the photos from the iPhone.")
+                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal).padding(.top, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if project.lightsAreCurrent {
                 Text("Tap a photo to exclude it from the RTI (e.g. a blurred shot or a wrong highlight).")
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal).padding(.top, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -317,9 +362,10 @@ struct FramesView: View {
                 ForEach(project.meta.frames.indices, id: \.self) { i in
                     let h = project.lightsAreCurrent ? project.meta.highlights?[i] : nil
                     let excluded = project.meta.excluded.contains(i)
+                    let isSelected = selected.contains(i)
                     ZStack(alignment: .bottomLeading) {
                         FrameThumb(url: project.frameURLs[i]).aspectRatio(4 / 3, contentMode: .fit)
-                            .opacity(excluded ? 0.35 : 1)
+                            .opacity(excluded && !selecting ? 0.35 : 1)
                         HStack(spacing: 4) {
                             Text("\(i + 1)").font(.caption2.bold().monospacedDigit())
                             if let h {
@@ -330,14 +376,74 @@ struct FramesView: View {
                         }
                         .padding(4).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 4)).foregroundStyle(.white).padding(4)
                     }
+                    .overlay(alignment: .topTrailing) {
+                        if selecting {
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .font(.title3).foregroundStyle(isSelected ? Color.accentColor : .white)
+                                .background(Circle().fill(.black.opacity(0.35)))
+                                .padding(4)
+                        }
+                    }
+                    .overlay {
+                        if isSelected { RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: 3) }
+                    }
                     .onTapGesture {
+                        if selecting {
+                            if isSelected { selected.remove(i) } else { selected.insert(i) }
+                            return
+                        }
                         guard project.lightsAreCurrent else { return }
                         if let k = project.meta.excluded.firstIndex(of: i) { project.meta.excluded.remove(at: k) } else { project.meta.excluded.append(i) }
                         project.save()
                     }
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
             .padding(6)
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(selecting ? "Cancel" : "Select") {
+                    selecting.toggle()
+                    selected = []
+                }
+                .disabled(project.meta.frames.isEmpty)
+            }
+            if selecting {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Menu("Select") {
+                        Button("All photos") { selected = Set(project.meta.frames.indices) }
+                        if runs.count > 1 || (runs.count == 1 && runs[0].photos.count < project.meta.frames.count) {
+                            ForEach(Array(runs.enumerated()), id: \.element.id) { k, r in
+                                Button("Capture \(k + 1): photos \(r.photos.first! + 1)–\(r.photos.last! + 1) (\(r.photos.count))") {
+                                    selected = Set(r.photos)
+                                }
+                            }
+                        }
+                        if !selected.isEmpty { Button("None") { selected = [] } }
+                    }
+                    Spacer()
+                    Button(role: .destructive) { confirmDelete = true } label: {
+                        Label(selected.isEmpty ? "Delete" : "Delete \(selected.count)", systemImage: "trash")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .tint(.red)
+                    .disabled(selected.isEmpty)
+                }
+            }
+        }
+        .confirmationDialog(
+            selected.count == project.meta.frames.count
+                ? "Delete all \(selected.count) photos?" : "Delete \(selected.count) photo\(selected.count == 1 ? "" : "s")?",
+            isPresented: $confirmDelete, titleVisibility: .visible
+        ) {
+            Button("Delete \(selected.count) photo\(selected.count == 1 ? "" : "s")", role: .destructive) {
+                FrameThumb.forget(project.deleteFrames(at: selected))
+                selected = []
+                selecting = false
+            }
+        } message: {
+            Text("The photos are removed from this iPhone, with their light directions. This can't be undone. An RTI built earlier stays until you rebuild it.")
         }
         .navigationTitle("Photos")
         .navigationBarTitleDisplayMode(.inline)

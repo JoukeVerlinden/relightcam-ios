@@ -13,6 +13,8 @@ struct ContentView: View {
     @State private var showHelp = false
     @State private var busy: String?
     @State private var errorText: String?
+    /// a capture swiped away in the list, waiting for confirmation
+    @State private var pendingDelete: Project?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -32,7 +34,7 @@ struct ContentView: View {
                         ForEach(store.projects) { p in
                             NavigationLink(value: p) { ProjectRow(project: p) }
                         }
-                        .onDelete { idx in idx.map { store.projects[$0] }.forEach(store.delete) }
+                        .onDelete { idx in pendingDelete = idx.first.map { store.projects[$0] } }
                     }
                 }
             }
@@ -78,6 +80,16 @@ struct ContentView: View {
             if case .success(let urls) = result { Task { await importFiles(urls) } }
         }
         .sheet(isPresented: $showHelp) { HelpView() }
+        .confirmationDialog("Delete “\(pendingDelete?.meta.name ?? "")”?",
+                            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete capture", role: .destructive) {
+                if let p = pendingDelete { path.removeAll { $0 == p }; store.delete(p) }
+                pendingDelete = nil
+            }
+        } message: {
+            Text("All its photos, light directions and RTI are removed from this iPhone. This can't be undone.")
+        }
         .task {
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-autorun-textile") { await autorun(.textile) } else if args.contains("-autorun") { await autorun(.tablet) }
