@@ -25,10 +25,8 @@ CC 123 still ends dark. It never lights two LEDs at once.
 For each LED *n* from 0 to *count* − 1:
 
 1. Note On *n*.
-2. Keep it lit for the light time (default 200 ms, minimum 50 ms; settable in steps of 10 ms up to 100 ms,
-   then 50 ms up to 2 s). Step 3 already waits for a fully lit frame, but its margin is only one exposure
-   time, which is about 1 ms at short shutter speeds, while Note On still has to cross USB MIDI and the
-   Arduino's loop. The 50 ms minimum covers that latency plus one whole frame at 30 fps (33 ms).
+2. Keep it lit for the light time (default 200 ms, minimum 20 ms, tested on the UAntwerpen dome; settable in
+   steps of 10 ms up to 100 ms, then 50 ms up to 2 s). Step 3 still waits for a fully lit frame.
 3. Wait for a camera frame whose exposure started after step 2 (frame timestamp ≥ now + exposure
    time), so the whole frame is lit by LED *n*. At most one photo is still being written at that
    point, so the camera never runs out of buffers.

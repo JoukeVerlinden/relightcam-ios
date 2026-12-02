@@ -176,7 +176,7 @@ struct CaptureSettingsView: View {
         } header: {
             Text("LEDs")
         } footer: {
-            Text("Each LED is lit this long before its photo, then the app saves the first camera frame exposed entirely under it and turns the LED off. Longer is steadier; shorter is faster. The minimum is \(DomeMIDI.minSettleMS) ms: the time Note On needs to reach the LED, plus one whole camera frame.")
+            Text("Each LED is lit this long before its photo, then the app saves the first camera frame exposed entirely under it and turns the LED off. Longer is steadier; shorter is faster. The minimum is \(DomeMIDI.minSettleMS) ms.")
         }
 
         Section {

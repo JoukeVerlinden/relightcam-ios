@@ -52,7 +52,7 @@ dome.selectedOutput = dome.outputs.first { $0.name == "Fake dome" }?.id
 
 let count = 55
 dome.ledCount = count
-dome.settleMS = 50
+dome.settleMS = 40
 
 Task { @MainActor in
     var shots: [Int] = []

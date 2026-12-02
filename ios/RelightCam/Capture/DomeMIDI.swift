@@ -28,12 +28,10 @@ final class DomeMIDI {
             defaults.set(settleMS, forKey: "dome.settleMS")
         }
     }
-    /// Shortest light time before a photo. The saved frame must start its exposure after the LED is
-    /// really on: Note On travels over USB MIDI and through the Arduino's loop and `strip.show()`, which
-    /// takes a few ms, and the frame wait only adds one exposure time as a margin (1 ms at 1/1000 s). 50 ms
-    /// covers that latency plus one full frame at 30 fps (33 ms), so the LED is steady for at least one
-    /// whole frame before the exposure that is kept.
-    static let minSettleMS = 50
+    /// Shortest light time before a photo: 20 ms, tested on the UAntwerpen dome. Note On has to cross USB MIDI
+    /// and the Arduino's loop and `strip.show()` before the LED is on; the frame wait after the light time
+    /// then still makes sure the saved frame was exposed entirely under the LED.
+    static let minSettleMS = 20
     /// LED that stays on while framing, so focus and exposure can be set (0-based)
     var previewLED: Int { didSet { defaults.set(previewLED, forKey: "dome.previewLED") } }
     var previewOn: Bool { didSet { defaults.set(previewOn, forKey: "dome.previewOn") } }
