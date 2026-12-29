@@ -18,10 +18,10 @@ struct DomeSettingsView: View {
                 Section {
                     if dome.outputs.isEmpty {
                         Label("No light dome connected", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Look.dim)
                     }
                     if let name = dome.outputs.first?.name, dome.outputs.count == 1, dome.selectedOutput == nil {
-                        Label(name, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        Label(name, systemImage: "checkmark").foregroundStyle(Look.good)
                     }
                     // only needed with more than one dome-like device (or a choice made earlier)
                     if dome.outputs.count > 1 || dome.selectedOutput != nil {
@@ -31,18 +31,18 @@ struct DomeSettingsView: View {
                         }
                     }
                 } header: {
-                    Text("Dome controller")
+                    Text("Dome controller").formHeading()
                 } footer: {
-                    Text("Connect the dome's Arduino to the iPhone with a USB cable (USB-C, or Lightning with Apple's USB 3 Camera Adapter). It appears here by itself.")
+                    Text("Connect the dome's Arduino to the iPhone with a USB cable (USB-C, or Lightning with Apple's USB 3 Camera Adapter). It appears here by itself.").font(.inter(.caption)).foregroundStyle(Look.dim)
                 }
 
                 Section {
                     if let l = dome.lights {
                         HStack(spacing: 14) {
-                            DirectionsPlot(directions: l.directions).frame(width: 84, height: 84)
+                            LightPlan(directions: l.directions, highlight: dome.previewOn ? dome.previewLED : nil).frame(width: 130, height: 130)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(l.name).font(.headline).lineLimit(2)
-                                Text("\(l.count) LEDs\(dome.lightsAreCustom ? "" : " (default)")").font(.caption).foregroundStyle(.secondary)
+                                Text(l.name).font(.inter(.subheadline, .semibold)).lineLimit(3)
+                                Text("\(l.count) LEDs\(dome.lightsAreCustom ? "" : " (default)")").font(.inter(.caption)).foregroundStyle(Look.dim)
                             }
                         }
                         Toggle("Give photos these directions", isOn: $dome.useLights)
@@ -54,7 +54,7 @@ struct DomeSettingsView: View {
                             }
                         }
                     } else {
-                        Text("No light positions").foregroundStyle(.secondary)
+                        Text("No light positions").foregroundStyle(Look.dim)
                     }
                     Button { importingLights = true } label: { Label("Import an .lp file", systemImage: "doc.badge.plus") }
                     if dome.lightsAreCustom {
@@ -63,9 +63,9 @@ struct DomeSettingsView: View {
                         }
                     }
                 } header: {
-                    Text("Light positions")
+                    Text("Light positions").formHeading()
                 } footer: {
-                    Text("A relight .lp file: line 1 of the list is LED 1, line 2 is LED 2, and so on. With it, each dome photo gets its LED's light direction, so the sphere isn't needed. The x and y axes must match how the phone sits on the dome (x to the right of the photo, y to its top).")
+                    Text("A relight .lp file: line 1 of the list is LED 1, line 2 is LED 2, and so on. With it, each dome photo gets its LED's light direction, so the sphere isn't needed. The x and y axes must match how the phone sits on the dome (x to the right of the photo, y to its top).").font(.inter(.caption)).foregroundStyle(Look.dim)
                 }
 
                 Section {
@@ -82,9 +82,9 @@ struct DomeSettingsView: View {
                         if let v = Self.lightSteps.last(where: { $0 < dome.settleMS }) { dome.settleMS = v }
                     }
                 } header: {
-                    Text("LEDs")
+                    Text("LEDs").formHeading()
                 } footer: {
-                    Text("Each LED is lit this long before its photo, then the app saves the first camera frame exposed entirely under it and turns the LED off. Longer is steadier; shorter is faster.")
+                    Text("Each LED is lit this long before its photo, then the app saves the first camera frame exposed entirely under it and turns the LED off. Longer is steadier; shorter is faster.").font(.inter(.caption)).foregroundStyle(Look.dim)
                 }
 
                 Section {
@@ -92,9 +92,12 @@ struct DomeSettingsView: View {
                     Stepper("Framing LED: \(dome.previewLED + 1)", value: $dome.previewLED, in: 0...max(0, dome.ledCount - 1))
                         .disabled(!dome.previewOn)
                 } footer: {
-                    Text("Set focus and exposure with this LED on, then tap Lock.")
+                    Text("Set focus and exposure with this LED on, then tap Lock.").font(.inter(.caption)).foregroundStyle(Look.dim)
                 }
             }
+            .font(.inter(.subheadline))
+            .scrollContentBackground(.hidden)
+            .background(Look.page)
             .navigationTitle("Light dome")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -119,31 +122,6 @@ struct DomeSettingsView: View {
                 Button("OK", role: .cancel) {}
             } message: { Text(lightsError ?? "") }
         }
-    }
-}
-
-/// Light directions seen from above (x right, y up), like the project's light plot. `highlight` marks one LED.
-struct DirectionsPlot: View {
-    let directions: [[Double]]
-    var highlight: Int?
-
-    var body: some View {
-        Canvas { ctx, size in
-            let r = min(size.width, size.height) / 2 - 4
-            let c = CGPoint(x: size.width / 2, y: size.height / 2)
-            for f in [1.0, cos(Double.pi / 6), cos(Double.pi / 3)] {
-                let rr = r * f
-                ctx.stroke(Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr, width: 2 * rr, height: 2 * rr)),
-                           with: .color(.secondary.opacity(f == 1 ? 0.8 : 0.35)), lineWidth: 1)
-            }
-            for (i, d) in directions.enumerated() where d.count == 3 {
-                let p = CGPoint(x: c.x + d[0] * r, y: c.y - d[1] * r)
-                let big = i == highlight
-                let s: CGFloat = big ? 9 : 5
-                ctx.fill(Path(ellipseIn: CGRect(x: p.x - s / 2, y: p.y - s / 2, width: s, height: s)),
-                         with: .color(big ? .yellow : .orange))
-            }
-        }
-        .accessibilityLabel("\(directions.count) light positions seen from above")
+        .preferredColorScheme(.dark) // it opens over the camera, in a dark room
     }
 }

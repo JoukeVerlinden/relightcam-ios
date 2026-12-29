@@ -35,7 +35,7 @@ struct CameraPreview: UIViewRepresentable {
             camera.focus(at: view.previewLayer.captureDevicePointConverted(fromLayerPoint: p))
             // show where it focuses
             let box = UIView(frame: CGRect(x: p.x - 36, y: p.y - 36, width: 72, height: 72))
-            box.layer.borderColor = UIColor.systemYellow.cgColor
+            box.layer.borderColor = UIColor.white.cgColor
             box.layer.borderWidth = 1.5
             box.isUserInteractionEnabled = false
             box.transform = CGAffineTransform(scaleX: 1.4, y: 1.4)
@@ -115,7 +115,7 @@ struct CaptureView: View {
             }
             if flash { Color.white.opacity(0.35).ignoresSafeArea().allowsHitTesting(false) }
             if countdown > 0 {
-                Text("\(countdown)").font(.system(size: 120, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                Text("\(countdown)").font(.inter(size: 150, .thin)).monospacedDigit().foregroundStyle(.white)
                     .shadow(radius: 8)
             }
             VStack(spacing: 0) {
@@ -123,8 +123,8 @@ struct CaptureView: View {
                 Spacer()
                 if let n = domeLED {
                     Text("LED \(n + 1) of \(dome.ledCount)")
-                        .font(.headline.monospacedDigit()).foregroundStyle(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 8).background(.ultraThinMaterial, in: Capsule())
+                        .font(.inter(.headline, .semibold)).monospacedDigit().foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 8).background(Self.glass, in: RoundedRectangle(cornerRadius: 8))
                         .padding(.bottom, 8)
                 } else if let m = domeMessage {
                     note(m)
@@ -135,6 +135,8 @@ struct CaptureView: View {
             }
         }
         .statusBarHidden()
+        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, .dark)
         .sheet(isPresented: $showDomeSettings) { DomeSettingsView(dome: dome) }
         .onChange(of: domeMode) { _, on in
             domeMessage = nil
@@ -178,6 +180,8 @@ struct CaptureView: View {
                     }
                 }
             }
+            // test hook -open-dome: the light dome's row and its settings
+            if args.contains("-open-dome") { domeMode = true; showDomeSettings = true }
             // test hook -dome-autostart: start a dome run after the camera has settled
             if args.contains("-dome-autostart") {
                 domeMode = true
@@ -202,15 +206,15 @@ struct CaptureView: View {
                 onFinish()
                 dismiss()
             } label: {
-                Text("Done").bold().padding(.horizontal, 14).padding(.vertical, 8).background(.ultraThinMaterial, in: Capsule())
+                Text("Done").font(.inter(.subheadline, .medium)).padding(.horizontal, 14).frame(minHeight: 40).background(Look.blue, in: RoundedRectangle(cornerRadius: 8))
             }
             Spacer()
             VStack(spacing: 2) {
-                Text("\(project.meta.frames.count) photos").font(.headline.monospacedDigit())
-                Text([camera.resolutionText, camera.exposureText].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                Text("\(project.meta.frames.count) photos").font(.inter(.body, .semibold)).monospacedDigit()
+                Text([camera.resolutionText, camera.exposureText].filter { !$0.isEmpty }.joined(separator: ", "))
+                    .font(.inter(.caption2)).monospacedDigit().foregroundStyle(Look.dim)
             }
-            .padding(.horizontal, 12).padding(.vertical, 6).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 12).padding(.vertical, 6).background(Self.glass, in: RoundedRectangle(cornerRadius: 8))
             Spacer()
             if !camera.availableLenses.isEmpty {
                 Menu {
@@ -218,9 +222,9 @@ struct CaptureView: View {
                         Button(CameraController.zoomLabel(camera.base(l))) { camera.setZoom(camera.base(l), snap: true) }
                     }
                 } label: {
-                    Text(CameraController.zoomLabel(camera.zoom)).bold().monospacedDigit()
-                        .frame(minWidth: 44).padding(.vertical, 8).padding(.horizontal, 6)
-                        .background(.ultraThinMaterial, in: Capsule())
+                    Text(CameraController.zoomLabel(camera.zoom)).font(.inter(.subheadline, .medium)).monospacedDigit()
+                        .frame(minWidth: 44, minHeight: 40).padding(.horizontal, 6)
+                        .background(Self.glass, in: RoundedRectangle(cornerRadius: 8))
                 }
                 .disabled(running || !project.meta.frames.isEmpty)
             } else {
@@ -232,7 +236,9 @@ struct CaptureView: View {
         .padding(.top, 8)
     }
 
-    private let hintText = "Tripod · dark room · glossy black sphere in view.\nPinch to zoom, tap to focus (or set focus with the ◎ slider), lock, then move a hand-held light around the object between shots: low and high, all directions, same distance."
+    private static let glass = Color.black.opacity(0.62)
+
+    private let hintText = "Use a tripod and a dark room, with a glossy black sphere in view.\nPinch to zoom, tap to focus (or set focus with the ◎ slider), lock, then move a hand-held light around the object between shots: low and high, all directions, same distance."
 
     private var domeHint: String {
         guard dome.hasOutput else { return "Light dome: not connected yet. Connect the dome to the iPhone with a USB cable." }
@@ -244,8 +250,8 @@ struct CaptureView: View {
 
     private func note(_ text: String) -> some View {
         Text(text)
-            .font(.footnote).multilineTextAlignment(.center).foregroundStyle(.white)
-            .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .font(.inter(.footnote)).multilineTextAlignment(.center).foregroundStyle(.white)
+            .padding(12).background(Self.glass, in: RoundedRectangle(cornerRadius: 8))
             .padding(.horizontal).padding(.bottom, 8)
     }
 
@@ -253,13 +259,14 @@ struct CaptureView: View {
         Button { showDomeSettings = true } label: {
             HStack(spacing: 8) {
                 Image(systemName: dome.hasOutput ? "light.recessed.fill" : "light.recessed")
-                Text(dome.hasOutput ? "\(dome.ledCount) LEDs · \(dome.outputSummary)" : "Light dome: not connected")
-                    .font(.subheadline).lineLimit(1)
+                Text(dome.hasOutput ? "\(dome.ledCount) LEDs, \(dome.outputSummary)" : "Light dome: not connected")
+                    .font(.inter(.subheadline)).lineLimit(1)
                 Spacer()
                 Image(systemName: "gearshape")
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(Color.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 12).frame(minHeight: 44)
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Look.edge) }
+            .contentShape(Rectangle())
         }
         .disabled(running)
     }
@@ -270,28 +277,30 @@ struct CaptureView: View {
             HStack(spacing: 12) {
                 Button { focusSlider.toggle() } label: {
                     Image(systemName: focusSlider ? "scope" : "sun.max")
-                        .frame(width: 30, height: 30)
-                        .background(Color.white.opacity(0.15), in: Circle())
+                        .frame(width: 40, height: 40)
+                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Look.edge) }
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel(focusSlider ? "Slider sets focus; switch to brightness" : "Slider sets brightness; switch to focus")
                 if focusSlider {
                     Slider(value: Binding(get: { Double(camera.lensPosition) }, set: { camera.setFocus(Float($0)) }), in: 0...1)
                         .disabled(camera.isLocked)
                     Text(camera.manualFocus ? String(format: "%.2f", camera.lensPosition) : "AF")
-                        .font(.caption.monospacedDigit()).frame(width: 34)
+                        .font(.inter(.caption)).monospacedDigit().frame(width: 36)
                 } else {
                     Slider(value: Binding(get: { Double(camera.exposureBias) }, set: { camera.setBias(Float($0)) }), in: -3...2)
                         .disabled(camera.isLocked)
-                    Text(String(format: "%+.1f", camera.exposureBias)).font(.caption.monospacedDigit()).frame(width: 34)
+                    Text(String(format: "%+.1f", camera.exposureBias)).font(.inter(.caption)).monospacedDigit().frame(width: 36)
                 }
                 Button {
                     camera.setLocked(!camera.isLocked)
                 } label: {
                     Label(camera.isLocked ? "Locked" : "Lock", systemImage: camera.isLocked ? "lock.fill" : "lock.open")
-                        .font(.subheadline.bold())
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(camera.isLocked ? Color.yellow : Color.white.opacity(0.2), in: Capsule())
-                        .foregroundStyle(camera.isLocked ? .black : .white)
+                        .font(.inter(.subheadline, .medium))
+                        .padding(.horizontal, 12).frame(minHeight: 40)
+                        .background(camera.isLocked ? Look.blue : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay { if !camera.isLocked { RoundedRectangle(cornerRadius: 8).strokeBorder(Look.edge) } }
+                        .foregroundStyle(.white)
                 }
                 .disabled(running)
             }
@@ -321,17 +330,17 @@ struct CaptureView: View {
         }
         .foregroundStyle(.white)
         .padding()
-        .background(.ultraThinMaterial.opacity(0.9))
+        .background(Look.panel.ignoresSafeArea(edges: .bottom))
     }
 
     private var shutter: some View {
         Button(action: shutterTapped) {
             ZStack {
-                Circle().stroke(.white, lineWidth: 4).frame(width: 74, height: 74)
+                Circle().stroke(.white, lineWidth: 2.5).frame(width: 74, height: 74)
                 if (interval > 0 || domeMode) && (running || countdown > 0) {
-                    RoundedRectangle(cornerRadius: 6).fill(.red).frame(width: 30, height: 30)
+                    RoundedRectangle(cornerRadius: 6).fill(Look.shutter).frame(width: 30, height: 30)
                 } else {
-                    Circle().fill(interval > 0 || domeMode ? Color.red : Color.white).frame(width: 60, height: 60)
+                    Circle().fill(interval > 0 || domeMode ? Look.shutter : Color.white).frame(width: 62, height: 62)
                 }
             }
         }
@@ -434,9 +443,9 @@ struct CaptureView: View {
 
     private func message(_ title: String, _ text: String) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: "camera.fill").font(.largeTitle)
-            Text(title).font(.headline)
-            Text(text).font(.footnote).multilineTextAlignment(.center).foregroundStyle(.secondary)
+            Image(systemName: "camera").font(.largeTitle.weight(.light))
+            Text(title).font(.inter(.title2, .thin))
+            Text(text).font(.inter(.footnote)).multilineTextAlignment(.center).foregroundStyle(Look.dim)
         }
         .foregroundStyle(.white).padding(40)
     }

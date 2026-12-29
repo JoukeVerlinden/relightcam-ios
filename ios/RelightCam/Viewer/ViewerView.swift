@@ -17,7 +17,7 @@ struct ViewerView: View {
                 Label("Tilt", systemImage: "iphone.gen3.radiowaves.left.and.right")
             }
             .toggleStyle(.button)
-            .font(.caption.bold())
+            .font(.inter(.caption, .medium))
         }
     }
 
@@ -35,7 +35,7 @@ struct ViewerView: View {
             Slider(value: $model.gain, in: 0.5...3).frame(minWidth: 60, idealWidth: 100, maxWidth: .infinity)
             Image(systemName: "sun.max")
         }
-        .font(.caption)
+        .font(.caption).foregroundStyle(Look.dim)
         .disabled(model.mode == .normals || model.mode == .shaded)
     }
 
@@ -45,7 +45,7 @@ struct ViewerView: View {
                          light: model.light, tilt: model.tilt, recenter: model.recenter)
                 .ignoresSafeArea()
             if let e = model.error {
-                Text(e).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)).padding()
+                Text(e).font(.inter(.footnote)).foregroundStyle(Look.ink).padding().toolPanel().padding()
             }
             if showControls {
                 VStack(spacing: 10) {
@@ -76,27 +76,24 @@ struct ViewerView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
                     HStack {
                         Text(model.tilt
-                             ? "Tilt the phone to move the light · tap the dome to re-center · pinch to zoom"
-                             : "Drag or tap to move the light · pinch to zoom · two fingers to pan · double-tap to reset")
-                            .font(.caption2).foregroundStyle(.secondary)
+                             ? "Tilt the phone to move the light. Tap the dome to re-center, pinch to zoom."
+                             : "Drag or tap to move the light. Pinch to zoom, two fingers to pan, double-tap to reset.")
+                            .font(.inter(.caption2)).foregroundStyle(Look.dim)
                         if model.tilt {
                             Spacer()
-                            Button("Re-center") { model.recenter += 1 }.font(.caption.bold())
+                            Button("Re-center") { model.recenter += 1 }.buttonStyle(.boxSmall)
                         }
                     }
                 }
                 .padding(12)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                .environment(\.colorScheme, .dark)
+                .toolPanel()
                 .padding(.horizontal)
                 .padding(.bottom, 8)
             }
         }
         .navigationTitle(project.meta.name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.black.opacity(0.55), for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .greyRoom()
         .onAppear {
             // recording hook: sweep the light around at a raking angle
             if ProcessInfo.processInfo.arguments.contains("-animate-light") {
@@ -135,12 +132,14 @@ struct LightIndicator: View {
         Canvas { ctx, size in
             let r = min(size.width, size.height) / 2 - 2
             let c = CGPoint(x: size.width / 2, y: size.height / 2)
-            ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(.black.opacity(0.35)))
-            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(.white.opacity(0.6)), lineWidth: 1)
+            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(Look.strong), lineWidth: 1)
+            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r / 2, y: c.y - r / 2, width: r, height: r)), with: .color(Look.strong), style: StrokeStyle(lineWidth: 0.8, dash: [3, 3]))
             let p = CGPoint(x: c.x + CGFloat(light.x) * r, y: c.y - CGFloat(light.y) * r)
             var line = Path(); line.move(to: c); line.addLine(to: p)
-            ctx.stroke(line, with: .color(.yellow.opacity(0.6)), lineWidth: 1)
-            ctx.fill(Path(ellipseIn: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)), with: .color(.yellow))
+            ctx.stroke(line, with: .color(Look.ray), lineWidth: 1.5)
+            let lamp = Path(ellipseIn: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12))
+            ctx.fill(lamp, with: .color(Look.blue))
+            ctx.stroke(lamp, with: .color(.white), lineWidth: 1.5)
         }
     }
 }

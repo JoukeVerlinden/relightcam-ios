@@ -16,8 +16,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  maths:
     runs-on: macos-26-intel # the Arm Macs were never assigned to this job (GitHub capacity)
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Drawing of the dome
+        run: |
+          mkdir -p /tmp/dp && cp tools/domeplan_test.swift /tmp/dp/main.swift
+          swiftc RelightCam/Core/DomePlan.swift RelightCam/Core/LightPositions.swift /tmp/dp/main.swift -o /tmp/dp/test && /tmp/dp/test
+
+      - name: Pallet maths
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/pt && cp tools/pallet_test.swift /tmp/pt/main.swift
+          swiftc -O RelightCam/Core/PalletCalibration.swift /tmp/pt/main.swift -o /tmp/pt/test && /tmp/pt/test
+
+      - name: Light detection and RTI fit
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/rc && cp tools/pipeline_test.swift /tmp/rc/main.swift
+          swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/rc/main.swift -o /tmp/rc/test && /tmp/rc/test /tmp/rc/out
+
+      - name: Dome sequence over MIDI
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/dt && cp tools/dome_test.swift /tmp/dt/main.swift
+          swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /tmp/dt/main.swift -o /tmp/dt/test && /tmp/dt/test
+
+  app:
+    runs-on: macos-26-intel
     timeout-minutes: 40
     defaults:
       run:
@@ -32,44 +64,48 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGNING_ALLOWED=NO build | grep -E "error:|warning:|BUILD" | sort -u
 
-      - name: Pallet maths
-        if: ${{ !cancelled() }}
-        run: |
-          mkdir -p /tmp/pt && cp tools/pallet_test.swift /tmp/pt/main.swift
-          swiftc -O RelightCam/Core/PalletCalibration.swift /tmp/pt/main.swift -o /tmp/pt/test && /tmp/pt/test
-
       - name: Pallet photos to RTI
-        if: ${{ !cancelled() }}
         run: |
           mkdir -p /tmp/pr && cp tools/pallet_rti_test.swift /tmp/pr/main.swift
           swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/pr/main.swift -o /tmp/pr/test && /tmp/pr/test /tmp/pr/out
 
-      - name: Light detection and RTI fit
-        if: ${{ !cancelled() }}
-        run: |
-          mkdir -p /tmp/rc && cp tools/pipeline_test.swift /tmp/rc/main.swift
-          swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/rc/main.swift -o /tmp/rc/test && /tmp/rc/test /tmp/rc/out
-
-      - name: Screenshots of the pallet screens
+      - name: Screenshots of every screen
         run: |
           app=$(find "$RUNNER_TEMP/dd/Build/Products" -name "*.app" -maxdepth 2 | head -1)
           id=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
           phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if d['name']=='iPhone 17'))")
-          xcrun simctl boot "$phone" && xcrun simctl bootstatus "$phone"
+          xcrun simctl boot "$phone" && xcrun simctl bootstatus "$phone" | tail -1
           xcrun simctl install "$phone" "$app"
+          xcrun simctl privacy "$phone" grant camera "$id" || true
           docs="$(xcrun simctl get_app_container "$phone" "$id" data)/Documents"
-          mkdir -p "$docs" /tmp/shots && cp -R /tmp/pr/out/Projects "$docs/"
-          shot() { xcrun simctl launch --terminate-running-process "$phone" "$id" "${@:2}"; sleep 12; xcrun simctl io "$phone" screenshot --type=jpeg "/tmp/shots/$1.jpg"; }
-          shot project -open-project "Cloth scan"
-          shot pallet -open-project "Pallet scan" -open-pallet
+          mkdir -p "$docs" /tmp/shots
+          shot() { xcrun simctl launch --terminate-running-process "$phone" "$id" "${@:3}" > /dev/null; sleep "$2"; xcrun simctl io "$phone" screenshot --type=jpeg "/tmp/shots/$1.jpg" 2> /dev/null; }
+          shot 01-start 14
+          python3 tools/dome_scan_sample.py /tmp/pr/out/Projects
+          cp -R /tmp/pr/out/Projects "$docs/"
+          shot 02-scans 7
+          shot 03-scan 7 -open-project "Dome scan"
+          shot 04-view 8 -open-project "Cloth scan" -scroll-view
+          shot 05-photos 8 -open-project "Dome scan" -open-photos
+          shot 06-pallet 9 -open-project "Pallet scan" -open-pallet
+          shot 07-sphere 12 -open-project "Cloth scan" -open-sphere
+          shot 08-capture 7 -open-project "Dome scan" -open-capture
+          shot 09-dome 7 -open-project "Dome scan" -open-capture -open-dome
+          shot 10-viewer 9 -open-project "Cloth scan" -open-viewer
+          shot 11-cloth 12 -open-project "Cloth scan" -open-cloth
+          shot 12-cutout 12 -open-project "Cloth scan" -open-cloth -cloth-open-mask
+          shot 13-settings 9 -open-project "Cloth scan" -open-cloth -cloth-open-settings
+          shot 14-help 6 -open-help
+          shot 15-credits 6 -open-help -open-credits
 
       - uses: actions/upload-artifact@v5
         with:
-          name: pallet-screenshots
+          name: screenshots
           path: /tmp/shots
 
-      - name: Dome sequence over MIDI
-        if: ${{ !cancelled() }}
+      - name: Small copies in the log (for tools that can read the log but not the artifact)
         run: |
-          mkdir -p /tmp/dt && cp tools/dome_test.swift /tmp/dt/main.swift
-          swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /tmp/dt/main.swift -o /tmp/dt/test && /tmp/dt/test
+          for f in /tmp/shots/*.jpg; do
+            sips -Z 1100 -s formatOptions 45 "$f" --out /tmp/small.jpg > /dev/null
+            echo "::group::$(basename "$f")"; base64 -i /tmp/small.jpg | fold -w 4000; echo; echo "::endgroup::"
+          done

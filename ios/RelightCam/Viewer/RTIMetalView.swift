@@ -276,7 +276,7 @@ struct RTIMetalView: UIViewRepresentable {
         let v = MTKView()
         v.device = MTLCreateSystemDefaultDevice()
         v.colorPixelFormat = .bgra8Unorm
-        v.clearColor = MTLClearColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1)
+        v.clearColor = MTLClearColor(red: 0.11, green: 0.11, blue: 0.11, alpha: 1)
         v.enableSetNeedsDisplay = true
         v.isPaused = true
         v.framebufferOnly = true

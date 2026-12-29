@@ -611,7 +611,7 @@ final class ClothRenderer: NSObject, MTKViewDelegate {
         }
 
         // main pass
-        rpd.colorAttachments[0].clearColor = MTLClearColor(red: 0.09, green: 0.09, blue: 0.1, alpha: 1)
+        rpd.colorAttachments[0].clearColor = MTLClearColor(red: 0.11, green: 0.11, blue: 0.11, alpha: 1)
         if let enc = cb.makeRenderCommandEncoder(descriptor: rpd) {
             enc.setDepthStencilState(depthLess)
             enc.setCullMode(.none)

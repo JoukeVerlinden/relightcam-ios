@@ -199,6 +199,14 @@ Every run gets a new build number (`yyMMddHHmm`). Before the first upload, creat
 Apple has processed a build (10–30 minutes), add testers under *TestFlight*. Internal testers (team
 members) can install right away; external testers need a short Beta App Review first.
 
+## Look
+
+The app looks like the assembly booklet of the dome and like the [web version](https://github.com/MM3489/RTI-webapp):
+white pages with a small blue line and a thin title, large thin step numbers, pale panels, the typeface Inter, and
+the dome from above with the same arms, joints and LED numbers as in the booklet (`Core/DomePlan.swift`). Screens
+where you judge colour (camera, viewers, marking) are pure grey. The parts are in `Views/Look.swift`.
+`tools/make_icon.py` draws the app icon from the same dome.
+
 ## Tests
 
 ```bash
@@ -216,6 +224,9 @@ swiftc -O RelightCam/Core/PalletCalibration.swift /tmp/pt/main.swift -o /tmp/pt/
 
 mkdir -p /tmp/pr && cp tools/pallet_rti_test.swift /tmp/pr/main.swift
 swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/pr/main.swift -o /tmp/pr/test && /tmp/pr/test /tmp/pr/out
+
+mkdir -p /tmp/dp && cp tools/domeplan_test.swift /tmp/dp/main.swift
+swiftc RelightCam/Core/DomePlan.swift RelightCam/Core/LightPositions.swift /tmp/dp/main.swift -o /tmp/dp/test && /tmp/dp/test
 
 mkdir -p /tmp/dt && cp tools/dome_test.swift /tmp/dt/main.swift
 swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /tmp/dt/main.swift -o /tmp/dt/test && /tmp/dt/test

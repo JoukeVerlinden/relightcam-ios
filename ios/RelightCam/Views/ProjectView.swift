@@ -26,6 +26,7 @@ struct ProjectView: View {
     @State private var showCapture = false
     @State private var renaming = false
     @State private var newName = ""
+    @State private var showPhotos = false
     @State private var showViewer = false
     @State private var showSphere = false
     @State private var showPallet = false
@@ -33,114 +34,17 @@ struct ProjectView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-        List {
-            if project.isImportedRTI {
-                Section {
-                    HStack(spacing: 14) {
-                        FrameThumb(url: project.thumbnailURL).frame(width: 84, height: 64)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Imported RTI").font(.headline)
-                            if let r = project.meta.rti {
-                                Text(verbatim: "\(r.basis.rawValue.uppercased()) · \(r.width)×\(r.height)").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Text(project.meta.created.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                } footer: {
-                    Text("A relight web-format RTI without its photos: it can be viewed, draped and shared, but not rebuilt.")
-                }
-            } else {
-                Section {
-                    HStack(spacing: 14) {
-                        FrameThumb(url: project.frameURLs.first).frame(width: 84, height: 64)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("\(project.meta.frames.count) photos").font(.headline)
-                            if project.meta.frameWidth > 0 {
-                                Text(verbatim: "\(project.meta.frameWidth)×\(project.meta.frameHeight)").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Text(project.meta.created.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    NavigationLink { FramesView(project: project) } label: { Label("Photos", systemImage: "photo.stack") }
-                        .disabled(project.meta.frames.isEmpty)
-                    Button { showCapture = true } label: { Label("Add photos with the camera", systemImage: "camera") }
-                }
-
-                Section {
-                    if project.lightsAreCurrent {
-                        HStack(spacing: 14) {
-                            LightPlot(project: project).frame(width: 96, height: 96)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("\(project.usableIndices.count) of \(project.meta.frames.count) usable").font(.headline)
-                                if let from = project.meta.lightsFrom {
-                                    Text("From the light dome (\(from)): each dot is one LED seen from above. No sphere needed.")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                } else {
-                                    Text("Each dot is one light position seen from above. Good coverage = dots all around, at several heights.")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                    Button { showSphere = true } label: {
-                        Label(project.meta.lightsFrom != nil ? "Use the sphere instead"
-                              : project.lightsAreCurrent ? "Adjust sphere & re-detect" : "Mark sphere & detect lights",
-                              systemImage: "circle.dashed")
-                    }
-                    .disabled(project.meta.frames.isEmpty)
-                } header: { Text("1 · Light directions") }
-
-                PalletSection(project: project, open: $showPallet)
-
-                Section {
-                    Picker("Basis", selection: $basis) {
-                        ForEach(RTIBasis.allCases) { Text($0.title).tag($0) }
-                    }
-                    Picker("Resolution", selection: $maxSide) {
-                        Text("1024 px").tag(1024)
-                        Text("1536 px").tag(1536)
-                        Text("2048 px").tag(2048)
-                    }
-                    if building {
-                        VStack(alignment: .leading) {
-                            ProgressView(value: buildProgress)
-                            Text(buildStatus).font(.caption).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Button { Task { await build() } } label: { Label(project.hasRTI ? "Rebuild RTI" : "Build RTI", systemImage: "cube.transparent") }
-                            .disabled(project.usableIndices.count < basis.nCoeffs + 2)
-                    }
-                } header: { Text("2 · Build RTI") } footer: {
-                    Text("HSH handles shinier materials; PTM is the classic format. Both use relight's math and open in relight's OpenLIME viewer.")
-                }
-            }
-
-            Section {
-                Button { showViewer = true } label: { Label("Open relightable image", systemImage: "light.max") }
-                    .disabled(!project.hasRTI)
-                Button { showCloth = true } label: { Label("Open in 3D cloth viewer", systemImage: ClothSupport.dressSymbol) }
-                    .disabled(!project.hasRTI)
-                if let r = project.meta.rti, !project.isImportedRTI {
-                    Text(verbatim: "\(r.basis.rawValue.uppercased()) · \(r.width)×\(r.height) · \(r.lightsUsed) lights · built in \(String(format: "%.1f", r.seconds)) s")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            } header: { Text(project.isImportedRTI ? "View" : "3 · View") }
-            .id("view")
-
-            Section {
-                Button { export { try Exporter.exportRTI(project) } } label: {
-                    Label("Share RTI (relight format + web viewer)", systemImage: "square.and.arrow.up")
-                }
-                .disabled(!project.hasRTI || exporting)
+        Page(over: project.isImportedRTI ? "Imported RTI" : "Scan", title: project.meta.name,
+             sub: "Made \(project.meta.created.formatted(date: .abbreviated, time: .shortened))") {
+            about
+            VStack(alignment: .leading, spacing: 0) {
                 if !project.isImportedRTI {
-                    Button { export { try Exporter.exportCapture(project) } } label: {
-                        Label("Share photos + .lp file for RelightLab", systemImage: "square.and.arrow.up.on.square")
-                    }
-                    .disabled(project.meta.frames.isEmpty || exporting)
+                    lightsStep
+                    PalletSection(project: project, open: $showPallet)
+                    buildStep
                 }
-                if exporting { ProgressView() }
-            } header: { Text("Export") } footer: {
-                Text("Projects are also in the Files app under On My iPhone › relightCam › Projects.")
+                viewStep.id("view")
+                shareStep
             }
         }
         .onAppear {
@@ -150,8 +54,6 @@ struct ProjectView: View {
             }
         }
         }
-        .navigationTitle(project.meta.name)
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Rename") { newName = project.meta.name; renaming = true }
@@ -170,6 +72,7 @@ struct ProjectView: View {
         } message: { Text(errorText ?? "") }
         .sheet(item: $share) { ShareSheet(url: $0.url) }
         .fullScreenCover(isPresented: $showCapture) { CaptureView(project: project) }
+        .navigationDestination(isPresented: $showPhotos) { FramesView(project: project) }
         .navigationDestination(isPresented: $showViewer) { ViewerView(project: project) }
         .navigationDestination(isPresented: $showSphere) { SphereView(project: project) }
         .navigationDestination(isPresented: $showPallet) { PalletView(project: project) }
@@ -178,10 +81,127 @@ struct ProjectView: View {
             if let b = project.meta.rti?.basis { basis = b }
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-open-viewer") && project.hasRTI { showViewer = true }
+            if args.contains("-open-photos") { showPhotos = true }
             if args.contains("-open-sphere") { showSphere = true }
             if args.contains("-open-capture") { showCapture = true }
             if args.contains("-open-pallet") { showPallet = true }
             if args.contains("-open-cloth") && project.hasRTI { showCloth = true }
+        }
+    }
+
+    // MARK: parts of the page
+
+    /// what this scan is: a photo, its lights from above and the numbers
+    private var about: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 16) {
+                FrameThumb(url: project.thumbnailURL, maxPixel: 900).aspectRatio(4 / 3, contentMode: .fit)
+                if project.lightsAreCurrent && !project.isImportedRTI {
+                    VStack(spacing: 4) {
+                        LightPlan(directions: project.lightDirections, grey: Set(project.meta.excluded))
+                        Text("Seen from above").font(.inter(.caption2)).foregroundStyle(Look.dim)
+                    }
+                    .frame(maxWidth: 150)
+                }
+            }
+            Facts(rows: facts)
+            if project.isImportedRTI {
+                Text("A relight web-format RTI without its photos: it can be viewed, draped and shared, but not rebuilt.").hint()
+            } else {
+                HStack(spacing: 10) {
+                    Button { showPhotos = true } label: { Label("Photos", systemImage: "photo.stack") }
+                        .buttonStyle(.box).disabled(project.meta.frames.isEmpty)
+                    Button { showCapture = true } label: { Label("Take photos", systemImage: "camera") }.buttonStyle(.box)
+                }
+            }
+        }
+    }
+
+    private var facts: [(String, String)] {
+        if project.isImportedRTI {
+            guard let r = project.meta.rti else { return [] }
+            return [("RTI", "\(r.basis.rawValue.uppercased()), \(r.width) × \(r.height)")]
+        }
+        let out = project.meta.excluded.count, count = project.meta.frames.count
+        var rows = [("Photos", out > 0 ? "\(count), \(out) left out" : "\(count)")]
+        if project.meta.frameWidth > 0 { rows.append(("Photo size", "\(project.meta.frameWidth) × \(project.meta.frameHeight)")) }
+        if let mm = project.framePixelSizeMM { rows.append(("Scale", String(format: "%.4f mm per pixel", mm))) }
+        return rows
+    }
+
+    private var lightsStep: some View {
+        Step(number: 1, title: "Light directions", stage: project.lightsAreCurrent ? .done : .now) {
+            if project.lightsAreCurrent {
+                let all = project.meta.frames.count, n = project.usableIndices.count
+                let from = project.meta.lightsFrom.map { "The directions come from the light dome: \($0). No sphere needed." }
+                    ?? "The directions were found on the sphere. Good coverage is dots all around, at several heights."
+                Text((n == all ? "All \(all) photos can be used. " : "\(n) of \(all) photos can be used. ") + from).hint()
+            } else {
+                Text("For each photo, relightCam needs to know where its light was: from the light dome, or from the reflection on a shiny sphere.").hint()
+            }
+            Button { showSphere = true } label: {
+                Label(project.meta.lightsFrom != nil ? "Use the sphere instead"
+                      : project.lightsAreCurrent ? "Adjust sphere and detect again" : "Mark sphere and detect lights",
+                      systemImage: "circle.dashed")
+            }
+            .buttonStyle(BoxButton(main: !project.lightsAreCurrent))
+            .disabled(project.meta.frames.isEmpty)
+        }
+    }
+
+    private var buildStep: some View {
+        let ready = project.usableIndices.count >= basis.nCoeffs + 2, done = project.hasRTI && !project.palletNeedsRebuild
+        return Step(number: 3, title: project.hasRTI ? "RTI" : "Build the RTI", stage: done ? .done : ready ? .now : .later) {
+            if let r = project.meta.rti, project.hasRTI {
+                Text(verbatim: "\(r.basis.rawValue.uppercased()), \(r.width) × \(r.height), from \(r.lightsUsed) photos, built in \(String(format: "%.1f", r.seconds)) s.").hint()
+            }
+            if building {
+                VStack(alignment: .leading, spacing: 8) {
+                    ProgressView(value: buildProgress)
+                    Text(buildStatus).hint()
+                }
+            } else {
+                MenuField(title: "Basis", value: basis.title, selection: $basis) {
+                    ForEach(RTIBasis.allCases) { Text($0.title).tag($0) }
+                }
+                MenuField(title: "Resolution", value: "\(maxSide) px", selection: $maxSide) {
+                    ForEach([1024, 1536, 2048], id: \.self) { Text(verbatim: "\($0) px").tag($0) }
+                }
+                Button { Task { await build() } } label: { Label(project.hasRTI ? "Rebuild RTI" : "Build RTI", systemImage: "cube.transparent") }
+                    .buttonStyle(BoxButton(main: !done))
+                    .disabled(!ready)
+            }
+            Text("HSH handles shinier materials; PTM is the classic format. Both use relight's math and open in relight's OpenLIME viewer.").hint()
+        }
+    }
+
+    private var viewStep: some View {
+        Step(number: project.isImportedRTI ? nil : 4, title: "View", stage: project.hasRTI ? .now : .later) {
+            if !project.hasRTI { Text("Move the light over the textile, or drape it in 3D.").hint() }
+            Button { showViewer = true } label: { Label("Open relightable image", systemImage: "light.max") }
+                .buttonStyle(BoxButton(main: project.hasRTI)).disabled(!project.hasRTI)
+            Button { showCloth = true } label: { Label("Open in 3D cloth viewer", systemImage: ClothSupport.dressSymbol) }
+                .buttonStyle(.box).disabled(!project.hasRTI)
+        }
+    }
+
+    private var shareStep: some View {
+        Step(title: "Save and share", stage: .now) {
+            VStack(spacing: 0) {
+                Button { export { try Exporter.exportRTI(project) } } label: {
+                    Label("RTI (relight format and web viewer)", systemImage: "square.and.arrow.up")
+                }
+                .disabled(!project.hasRTI || exporting)
+                if !project.isImportedRTI {
+                    Button { export { try Exporter.exportCapture(project) } } label: {
+                        Label("Photos and .lp file for RelightLab", systemImage: "square.and.arrow.up.on.square")
+                    }
+                    .disabled(project.meta.frames.isEmpty || exporting)
+                }
+            }
+            .buttonStyle(.row)
+            if exporting { ProgressView() }
+            Text("Projects are also in the Files app under On My iPhone › relightCam › Projects.").hint()
         }
     }
 
@@ -233,64 +253,70 @@ struct FrameThumb: View {
     let url: URL?
     var maxPixel = 240
     @State private var image: UIImage?
-    private static let cache = NSCache<NSURL, UIImage>()
+    private static let cache = NSCache<NSString, UIImage>()
 
     var body: some View {
-        ZStack {
-            Color.secondary.opacity(0.15)
-            if let image { Image(uiImage: image).resizable().scaledToFill() }
-        }
+        Look.pale
+        .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .task(id: url) {
             guard let url else { return }
-            if let c = Self.cache.object(forKey: url as NSURL) { image = c; return }
+            let key = "\(maxPixel) \(url.path)" as NSString
+            if let c = Self.cache.object(forKey: key) { image = c; return }
             let px = maxPixel
             let img: UIImage? = await Task.detached(priority: .utility) {
                 ImageUtils.load(url, maxPixel: px).map { UIImage(cgImage: $0) }
             }.value
-            if let img { Self.cache.setObject(img, forKey: url as NSURL); image = img }
+            if let img { Self.cache.setObject(img, forKey: key); image = img }
         }
     }
 }
 
 struct FramesView: View {
     @Bindable var project: Project
-    private let columns = [GridItem(.adaptive(minimum: 100), spacing: 6)]
+    private let columns = [GridItem(.adaptive(minimum: 96), spacing: 12, alignment: .top)]
 
     var body: some View {
-        ScrollView {
-            if project.lightsAreCurrent {
-                Text("Tap a photo to exclude it from the RTI (e.g. a blurred shot or a wrong highlight).")
-                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal).padding(.top, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        Page(over: project.meta.name, title: "Photos",
+             sub: project.lightsAreCurrent ? "Tap a photo to leave it out of the RTI (e.g. a blurred shot or a wrong highlight). Tap again to use it." : nil) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                ForEach(project.meta.frames.indices, id: \.self) { photo($0) }
             }
-            LazyVGrid(columns: columns, spacing: 6) {
-                ForEach(project.meta.frames.indices, id: \.self) { i in
-                    let h = project.lightsAreCurrent ? project.meta.highlights?[i] : nil
-                    let excluded = project.meta.excluded.contains(i)
-                    ZStack(alignment: .bottomLeading) {
-                        FrameThumb(url: project.frameURLs[i]).aspectRatio(4 / 3, contentMode: .fit)
-                            .opacity(excluded ? 0.35 : 1)
-                        HStack(spacing: 4) {
-                            Text("\(i + 1)").font(.caption2.bold().monospacedDigit())
-                            if let h {
-                                Image(systemName: excluded ? "xmark.circle.fill" : (h.valid ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"))
-                                    .foregroundStyle(excluded ? .gray : (h.valid ? .green : .orange))
-                                    .font(.caption2)
-                            }
-                        }
-                        .padding(4).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 4)).foregroundStyle(.white).padding(4)
-                    }
-                    .onTapGesture {
-                        guard project.lightsAreCurrent else { return }
-                        if let k = project.meta.excluded.firstIndex(of: i) { project.meta.excluded.remove(at: k) } else { project.meta.excluded.append(i) }
-                        project.save()
-                    }
-                }
-            }
-            .padding(6)
         }
-        .navigationTitle("Photos")
-        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func photo(_ i: Int) -> some View {
+        let out = project.meta.excluded.contains(i)
+        let bad = project.lightsAreCurrent && !(project.meta.highlights?[i].valid ?? false)
+        return Button { toggle(i) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                FrameThumb(url: project.frameURLs[i]).aspectRatio(4 / 3, contentMode: .fit)
+                    .opacity(out ? 0.35 : 1)
+                    .overlay { if out { Cross().stroke(Look.red, lineWidth: 1.5) } }
+                HStack(spacing: 4) {
+                    Text(project.photoLabel(i)).monospacedDigit()
+                    if bad && !out { Image(systemName: "exclamationmark.triangle").foregroundStyle(Look.red) }
+                }
+                .font(.inter(.caption)).foregroundStyle(Look.dim)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Photo \(project.photoLabel(i))" + (out ? ", left out" : bad ? ", no light direction" : ""))
+    }
+
+    private func toggle(_ i: Int) {
+        guard project.lightsAreCurrent else { return }
+        if let k = project.meta.excluded.firstIndex(of: i) { project.meta.excluded.remove(at: k) } else { project.meta.excluded.append(i) }
+        project.save()
+    }
+}
+
+/// Two diagonals: this photo is left out.
+struct Cross: Shape {
+    func path(in r: CGRect) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: r.minX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+            p.move(to: CGPoint(x: r.minX, y: r.maxY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        }
     }
 }

@@ -155,7 +155,7 @@ struct MaskEditorView: View {
                     let rr = settings.repeatRect.count == 4 ? settings.repeatRect : [0, 0, 1, 1]
                     let rect = CGRect(x: origin.x + w * rr[0], y: origin.y + h * rr[1], width: w * rr[2], height: h * rr[3])
                     ZStack(alignment: .topLeading) {
-                        Color.black
+                        Look.page
                         if let base {
                             Image(uiImage: base).resizable().frame(width: w, height: h).offset(x: origin.x, y: origin.y)
                         }
@@ -172,7 +172,7 @@ struct MaskEditorView: View {
                             }
                             .fill(Color.black.opacity(0.5), style: FillStyle(eoFill: true))
                             .allowsHitTesting(false)
-                            Rectangle().stroke(Color.yellow, lineWidth: 2)
+                            Rectangle().stroke(Color.white, lineWidth: 2).overPhoto()
                                 .frame(width: rect.width, height: rect.height)
                                 .offset(x: rect.minX, y: rect.minY)
                                 .allowsHitTesting(false)
@@ -203,6 +203,7 @@ struct MaskEditorView: View {
                 if let r = testRegion() { part = .pattern; settings.repeatRect = r }
             }
         }
+        .preferredColorScheme(.dark)
         // painting downwards shouldn't pull the panel away
         .interactiveDismissDisabled()
     }
@@ -211,17 +212,17 @@ struct MaskEditorView: View {
         VStack(spacing: 8) {
             let st = status
             HStack(spacing: 6) {
-                Image(systemName: st.inUse ? "checkmark.circle.fill" : "minus.circle")
-                    .foregroundStyle(st.inUse ? Color.green : Color.secondary)
-                Text(st.text).font(.footnote).foregroundStyle(st.inUse ? .primary : .secondary)
+                Image(systemName: st.inUse ? "checkmark" : "minus.circle")
+                    .foregroundStyle(st.inUse ? Look.good : Look.dim)
+                Text(st.text).font(.inter(.footnote)).foregroundStyle(st.inUse ? Look.good : Look.dim)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 if let a = st.action {
-                    Button(a.title, action: a.run).font(.footnote).buttonStyle(.bordered).controlSize(.small)
+                    Button(a.title, action: a.run).buttonStyle(.boxSmall)
                 }
             }
-            if let busy { ProgressView(busy).font(.footnote) }
-            if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
+            if let busy { ProgressView(busy).font(.inter(.footnote)) }
+            if let message { Text(message).hint() }
             if part == .outline {
                 HStack(spacing: 10) {
                     Picker("Brush", selection: $brushMode) {
@@ -240,22 +241,20 @@ struct MaskEditorView: View {
                     Spacer()
                     Button("Remove sphere") { removeSphere(); maskChanged() }
                 }
-                .font(.footnote)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.boxSmall)
                 .disabled(busy != nil)
             } else {
                 HStack {
-                    Text("Drag a rectangle around one pattern repeat.").font(.caption).foregroundStyle(.secondary)
+                    Text("Drag a rectangle around one pattern repeat.").hint()
                     Spacer()
                     Button("Whole image") { settings.repeatRect = [0, 0, 1, 1] }
-                        .font(.footnote).buttonStyle(.bordered).controlSize(.small)
+                        .buttonStyle(.boxSmall)
                 }
             }
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
-        .background(.bar)
+        .background(Look.panel)
     }
 
     private func drag(to uv: CGPoint) {

@@ -33,7 +33,7 @@ struct PalletView: View {
                 let s = min(G.width / F.width, G.height / F.height) * zoom
                 let o = CGPoint(x: (G.width - F.width * s) / 2 + pan.width, y: (G.height - F.height * s) / 2 + pan.height)
                 ZStack {
-                    Color.black
+                    Look.page
                     if let photo {
                         Image(uiImage: photo).resizable().interpolation(.medium)
                             .frame(width: F.width * s, height: F.height * s)
@@ -55,6 +55,7 @@ struct PalletView: View {
         }
         .navigationTitle("Calibration pallet")
         .navigationBarTitleDisplayMode(.inline)
+        .greyRoom()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { referenceMenu }
         }
@@ -74,14 +75,15 @@ struct PalletView: View {
             var line = Path()
             line.move(to: at(pose.left))
             line.addLine(to: at(pose.right))
-            ctx.stroke(line, with: .color(.yellow), lineWidth: 1)
+            ctx.stroke(line, with: .color(.white), lineWidth: 1)
             for i in 0..<PalletLayout.patchCount {
                 var p = Path()
                 p.addLines(pose.patchCorners(i).map(at))
                 p.closeSubpath()
-                ctx.stroke(p, with: .color(.yellow), lineWidth: i == 0 ? 2.5 : 1)
+                ctx.stroke(p, with: .color(.white), lineWidth: i == 0 ? 2.5 : 1)
             }
         }
+        .overPhoto()
         .allowsHitTesting(false)
     }
 
@@ -90,13 +92,16 @@ struct PalletView: View {
     private func mark(_ key: WritableKeyPath<PalletPose, [Double]>, letter: String, s: CGFloat, o: CGPoint) -> some View {
         let p = pose[keyPath: key]
         return ZStack {
-            Circle().fill(Color.yellow.opacity(0.08))
-            Circle().stroke(Color.yellow, lineWidth: 2)
-            Rectangle().fill(Color.yellow).frame(width: 1, height: 26)
-            Rectangle().fill(Color.yellow).frame(width: 26, height: 1)
-            Text(letter).font(.caption.bold()).foregroundStyle(.black)
+            Circle().fill(Color.white.opacity(0.08))
+            Group {
+                Circle().stroke(Color.white, lineWidth: 2)
+                Rectangle().fill(Color.white).frame(width: 1, height: 26)
+                Rectangle().fill(Color.white).frame(width: 26, height: 1)
+            }
+            .overPhoto()
+            Text(letter).font(.inter(.caption, .semibold)).foregroundStyle(.white)
                 .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(Color.yellow, in: Capsule())
+                .background(Look.blue, in: Capsule())
                 .offset(y: -38)
         }
         .frame(width: 56, height: 56)
@@ -134,28 +139,27 @@ struct PalletView: View {
     private var panel: some View {
         VStack(alignment: .leading, spacing: 10) {
             if reading {
-                ProgressView(value: progress) { Text("Reading the colour card…").font(.footnote) }
+                ProgressView(value: progress) { Text("Reading the colour card…").font(.inter(.footnote)) }
             } else if let c = own, isCurrent {
                 PalletResult(calibration: c, frameWidth: project.meta.frameWidth, isReference: isReference)
             } else {
-                Text("Drag L and R onto the two checkered corners at the tip of the pallet, L on the side of the hook. The 12 yellow squares should then cover the colour patches. Pinch to zoom in.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                Text("Drag L and R onto the two checkered corners at the tip of the pallet, L on the side of the hook. The 12 squares should then cover the colour patches. Pinch to zoom in.").hint()
             }
             if let message, !reading {
-                Label(message, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
+                Warning(message)
             }
             HStack {
                 Button { zoomToMarks() } label: { Label("Zoom to marks", systemImage: "scope") }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.box)
                 Spacer()
                 Button { Task { await read() } } label: { Label("Read pallet", systemImage: "eyedropper") }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.boxMain)
                     .disabled(photo == nil || reading || !pose.isValid)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(.bar)
+        .background(Look.panel)
     }
 
     private var referenceMenu: some View {
@@ -297,9 +301,9 @@ private struct PalletResult: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(String(format: "50 mm = %.0f px · %.4f mm per pixel · photo is %.0f mm wide",
+            Text(String(format: "50 mm = %.0f px, so %.4f mm per pixel. The photo is %.0f mm wide",
                         calibration.pose.markDistancePX, calibration.mmPerPixel, calibration.mmPerPixel * Double(frameWidth)))
-                .font(.subheadline.bold())
+                .font(.inter(.subheadline, .semibold)).foregroundStyle(Look.ink)
             if !calibration.observed.isEmpty {
                 HStack(spacing: 3) {
                     ForEach(calibration.observed.indices, id: \.self) { i in
@@ -314,7 +318,7 @@ private struct PalletResult: View {
                         .accessibilityLabel(PalletLayout.names[i])
                     }
                 }
-                Text(caption).font(.caption).foregroundStyle(.secondary)
+                Text(caption).font(.inter(.caption)).foregroundStyle(Look.dim).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -353,34 +357,25 @@ struct PalletSection: View {
         store.projects.filter { $0 != project && $0.meta.pallet != nil && $0.meta.pallet?.takenFrom == nil }
     }
 
-    /// the RTI was built before the calibration, or still has a correction that has been removed
-    private var needsRebuild: Bool {
-        guard project.hasRTI, let rti = project.meta.rti else { return false }
-        guard let c = project.meta.pallet else { return rti.colour != nil }
-        return rti.date < c.date
-    }
-
     var body: some View {
-        Section {
+        Step(number: 2, title: "Calibration pallet", stage: project.meta.pallet == nil ? .now : .done) {
             if let c = project.meta.pallet {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(String(format: "%.4f mm per pixel", c.mmPerPixel)).font(.headline)
-                    Text(status(c)).font(.caption).foregroundStyle(.secondary)
-                }
+                Text(String(format: "%.4f mm per pixel. ", c.mmPerPixel) + status(c)).hint()
+            } else {
+                Text("Optional. Gives the RTI its real size and corrected colours. Scan once with the pallet in view, take it out, and use that calibration for the next scans with the same zoom and height.").hint()
             }
-            if needsRebuild {
-                Label("Rebuild the RTI to apply this.", systemImage: "arrow.clockwise").font(.footnote).foregroundStyle(.orange)
-            }
+            if project.palletNeedsRebuild { Warning("Rebuild the RTI to apply this.") }
             Button { open = true } label: {
                 Label(project.meta.pallet == nil ? "Mark the pallet" : "Adjust the pallet", systemImage: "ruler")
             }
+            .buttonStyle(.box)
             .disabled(project.meta.frames.isEmpty)
             if !sources.isEmpty {
                 Menu {
                     ForEach(sources) { p in
                         Button(p.meta.name) { refused = !project.takePallet(from: p) }
                     }
-                } label: { Label("Use the calibration of another scan", systemImage: "square.on.square") }
+                } label: { Label("Use the calibration of another scan", systemImage: "square.on.square").modifier(BoxLook()) }
                 .disabled(project.meta.frames.isEmpty)
                 .alert("Can't use that calibration", isPresented: $refused) {
                     Button("OK", role: .cancel) {}
@@ -388,8 +383,6 @@ struct PalletSection: View {
                     Text("Both scans must be taken with this app's camera, at the same zoom and photo size. Scan the pallet again with the settings of this scan.")
                 }
             }
-        } header: { Text("Calibration pallet (optional)") } footer: {
-            Text("Gives the RTI its real size and corrected colours. Scan once with the pallet in view, take it out, and use that calibration for the next scans with the same zoom and height.")
         }
     }
 
@@ -403,5 +396,14 @@ struct PalletSection: View {
             s += "Colours not corrected."
         }
         return s
+    }
+}
+
+extension Project {
+    /// the RTI was built before the pallet's calibration, or still has a correction that has been removed
+    var palletNeedsRebuild: Bool {
+        guard hasRTI, let rti = meta.rti else { return false }
+        guard let c = meta.pallet else { return rti.colour != nil }
+        return rti.date < c.date
     }
 }

@@ -18,25 +18,28 @@ struct ContentView: View {
         NavigationStack(path: $path) {
             Group {
                 if store.projects.isEmpty {
-                    ContentUnavailableView {
-                        Label("No captures yet", systemImage: "light.max")
-                    } description: {
-                        Text("Shoot a series of photos with a moving light and a shiny sphere in view, or try the demo capture first.")
-                    } actions: {
-                        Button("New capture") { newCapture() }.buttonStyle(.borderedProminent)
-                        Button("Try the demo capture") { Task { await makeDemo(.textile) } }
-                        Button("How to capture an RTI") { showHelp = true }
-                    }
+                    CoverView(newCapture: newCapture, demo: { Task { await makeDemo(.textile) } }, help: { showHelp = true })
                 } else {
                     List {
+                        PageHead(over: "relightCam", title: "Your scans")
+                            .listRowSeparator(.hidden).listRowBackground(Look.page)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 10, trailing: 20))
                         ForEach(store.projects) { p in
                             NavigationLink(value: p) { ProjectRow(project: p) }
+                                .listRowBackground(Look.page).listRowSeparatorTint(Look.line)
+                                .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 14, trailing: 16))
+                                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                         }
                         .onDelete { idx in idx.map { store.projects[$0] }.forEach(store.delete) }
+                        Text("Scans are kept on this iPhone: in the Files app under On My iPhone › relightCam › Projects.").hint()
+                            .listRowSeparator(.hidden).listRowBackground(Look.page)
+                            .listRowInsets(EdgeInsets(top: 16, leading: 20, bottom: 24, trailing: 20))
                     }
+                    .listStyle(.plain)
+                    .background(Look.page)
+                    .titleOnPage("relightCam")
                 }
             }
-            .navigationTitle("relightCam")
             // a second file importer must sit on another view than the photo importer
             .fileImporter(isPresented: $showRTIImporter, allowedContentTypes: [.zip, .folder]) { result in
                 if case .success(let url) = result { Task { await importRTI(url) } }
@@ -44,7 +47,7 @@ struct ContentView: View {
             .navigationDestination(for: Project.self) { ProjectView(project: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { showHelp = true } label: { Image(systemName: "questionmark.circle") }
+                    Button { showHelp = true } label: { Image(systemName: "questionmark.circle") }.accessibilityLabel("How it works")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
@@ -53,15 +56,12 @@ struct ContentView: View {
                         Button { showRTIImporter = true } label: { Label("Import an RTI (relight .zip or folder)", systemImage: "cube.transparent") }
                         Button { Task { await makeDemo(.tablet) } } label: { Label("Demo capture: embossed tablet", systemImage: "wand.and.stars") }
                         Button { Task { await makeDemo(.textile) } } label: { Label("Demo capture: silk textile", systemImage: "wand.and.stars.inverse") }
-                    } label: { Image(systemName: "square.and.arrow.down") }
-                    Button { newCapture() } label: { Image(systemName: "camera.fill") }
+                    } label: { Image(systemName: "square.and.arrow.down") }.accessibilityLabel("Import")
+                    Button { newCapture() } label: { Image(systemName: "camera") }.accessibilityLabel("New capture")
                 }
             }
             .overlay {
-                if let busy {
-                    VStack(spacing: 10) { ProgressView(); Text(busy).font(.footnote) }
-                        .padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                }
+                if let busy { BusyBox(busy) }
             }
         }
         .fullScreenCover(item: $captureProject) { p in
@@ -238,22 +238,26 @@ struct ContentView: View {
 struct ProjectRow: View {
     let project: Project
     var body: some View {
-        HStack(spacing: 12) {
-            FrameThumb(url: project.thumbnailURL).frame(width: 64, height: 48)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(project.meta.name).font(.headline).lineLimit(1)
-                Text(status).font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 14) {
+            FrameThumb(url: project.thumbnailURL).frame(width: 104, height: 78)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(project.meta.name).font(.inter(.body, .semibold)).foregroundStyle(Look.ink).lineLimit(2)
+                Text(status).font(.inter(.caption)).foregroundStyle(Look.dim)
+            }
+            Spacer(minLength: 0)
+            if project.lightsAreCurrent {
+                LightPlan(directions: project.lightDirections, grey: Set(project.meta.excluded)).frame(width: 46, height: 46)
             }
         }
     }
     private var status: String {
         if project.isImportedRTI, let r = project.meta.rti {
-            return "Imported RTI · \(r.basis.rawValue.uppercased()) · \(r.width)×\(r.height)"
+            return "Imported RTI, \(r.basis.rawValue.uppercased()), \(r.width) × \(r.height)"
         }
         var parts = ["\(project.meta.frames.count) photos"]
         if project.lightsAreCurrent { parts.append("\(project.usableIndices.count) lights") }
         if let r = project.meta.rti { parts.append("\(r.basis.rawValue.uppercased()) ready") }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -264,44 +268,48 @@ struct HelpView: View {
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
-            List {
-                Section("What you need") {
-                    Label("The iPhone on a tripod or copy stand, aimed at the object. It must not move.", systemImage: "camera.metering.center.weighted")
-                    Label("A shiny black sphere next to the object, in the same plane (a ball bearing, a black glass marble or a snooker ball).", systemImage: "circle.fill")
-                    Label("A separate hand-held light: a torch, an LED panel or a second phone's flashlight. The iPhone's own flash cannot move, so it won't work.", systemImage: "flashlight.on.fill")
-                    Label("A dark room.", systemImage: "moon.fill")
-                }
-                Section("Capture") {
-                    Text("1. Frame the object and the sphere (pinch to zoom), tap to focus or set it with the slider's ◎ mode, set the brightness with the light on, then tap Lock.")
-                    Text("2. Choose an interval (2 s is a good start) and press the red button. After a 3-second countdown the app takes a photo at every click.")
-                    Text("3. Between clicks, move the light to a new spot. Keep it at the same distance (roughly 3–4× the object size). Go all the way around at several heights, from low raking light (~15°) to high (~75°). 30–60 photos is plenty.")
-                }
-                Section("Light dome (optional)") {
-                    Text("With a light dome, choose Dome in the capture screen's interval menu. Connect the dome's Arduino with a USB cable, frame with the framing LED on, tap Lock, then press the red button: relightCam lights each LED in turn and takes one photo per LED. The dome's light positions (a relight .lp file, the UAntwerpen 60-LED textile dome by default) give every photo its light direction, so no sphere is needed.")
-                }
-                Section("Calibration pallet (optional)") {
-                    Text("The pallet gives the RTI its real size and corrected colours. Push it into the dome and scan it once. In the project, tap Mark the pallet, put L and R on the two checkered corners (50 mm apart) and tap Read pallet.")
-                    Text("Colours need a reference: import the measured values of the card (CIELAB, D50, 2°) as a .csv, or use one scan as the reference for the others. The second makes scans comparable, but says nothing about absolute colour.")
-                    Text("Then take the pallet out. Next scans can use the same calibration as long as the zoom and the height of the phone stay the same.")
-                }
-                Section("Process") {
-                    Text("Mark the sphere, detect the lights, build the RTI, then explore it: drag to move the light, or switch on Tilt and tilt the phone.")
-                    Text("For the highest quality, export the photos with the .lp file and process them in RelightLab on a desktop.")
-                    Text("RTIs made elsewhere can be imported (import menu › Import an RTI): relight's web format as a zip or folder, PTM or HSH, such as relightCam's own exports.")
-                }
-                Section("About") {
-                    VStack(alignment: .leading, spacing: 10) {
+            Page(over: "Guide", title: "How it works", sub: "From photos with a moving light to a textile you can relight.") {
+                VStack(alignment: .leading, spacing: 0) {
+                    part("What you need") {
+                        Label("The iPhone on a tripod or copy stand, aimed at the object. It must not move.", systemImage: "camera.metering.center.weighted")
+                        Label("A shiny black sphere next to the object, in the same plane (a ball bearing, a black glass marble or a snooker ball).", systemImage: "circle.fill")
+                        Label("A separate hand-held light: a torch, an LED panel or a second phone's flashlight. The iPhone's own flash cannot move, so it won't work.", systemImage: "flashlight.on.fill")
+                        Label("A dark room.", systemImage: "moon.fill")
+                    }
+                    Step(number: 1, title: "Frame and lock", stage: .now) {
+                        Text("Frame the object and the sphere (pinch to zoom), tap to focus or set it with the slider's ◎ mode, set the brightness with the light on, then tap Lock.")
+                    }
+                    Step(number: 2, title: "Start the photos", stage: .now) {
+                        Text("Choose an interval (2 s is a good start) and press the red button. After a 3-second countdown the app takes a photo at every click.")
+                    }
+                    Step(number: 3, title: "Move the light", stage: .now) {
+                        Text("Between clicks, move the light to a new spot. Keep it at the same distance (roughly 3–4× the object size). Go all the way around at several heights, from low raking light (about 15°) to high (about 75°). 30–60 photos is plenty.")
+                    }
+                    part("Light dome (optional)") {
+                        LightPlan(directions: DomePlan.lights, highlight: 0)
+                            .frame(width: 200, height: 200).frame(maxWidth: .infinity)
+                        Text("With a light dome, choose Dome in the capture screen's interval menu. Connect the dome's Arduino with a USB cable, frame with the framing LED on, tap Lock, then press the red button: relightCam lights each LED in turn and takes one photo per LED. The dome's light positions (a relight .lp file, the UAntwerpen 60-LED textile dome by default) give every photo its light direction, so no sphere is needed.")
+                    }
+                    part("Calibration pallet (optional)") {
+                        Text("The pallet gives the RTI its real size and corrected colours. Push it into the dome and scan it once. In the project, tap Mark the pallet, put L and R on the two checkered corners (50 mm apart) and tap Read pallet.")
+                        Text("Colours need a reference: import the measured values of the card (CIELAB, D50, 2°) as a .csv, or use one scan as the reference for the others. The second makes scans comparable, but says nothing about absolute colour.")
+                        Text("Then take the pallet out. Next scans can use the same calibration as long as the zoom and the height of the phone stay the same.")
+                    }
+                    part("Process") {
+                        Text("Mark the sphere, detect the lights, build the RTI, then explore it: drag to move the light, or switch on Tilt and tilt the phone.")
+                        Text("For the highest quality, export the photos with the .lp file and process them in RelightLab on a desktop.")
+                        Text("RTIs made elsewhere can be imported (import menu › Import an RTI): relight's web format as a zip or folder, PTM or HSH, such as relightCam's own exports.")
+                    }
+                    part("About") {
                         Image("UAntwerpenLogo").resizable().scaledToFit().frame(height: 48)
                             .accessibilityLabel("University of Antwerp")
                         Text("relightCam is developed at the University of Antwerp. It reimplements the capture-to-RTI pipeline of relight (CNR-ISTI Visual Computing Lab) natively for iOS: the same highlight detection, PTM/HSH bases and web format.")
-                            .font(.footnote)
+                        NavigationLink { CreditsView() } label: { Label("Credits and licenses", systemImage: "doc.text") }
+                            .buttonStyle(.box).id("credits")
                     }
-                    .padding(.vertical, 6)
-                    NavigationLink { CreditsView() } label: {
-                        Label("Credits and licenses", systemImage: "doc.text")
-                    }
-                    .id("credits")
                 }
+                .font(.inter(.subheadline)).foregroundStyle(Look.dim)
+                .labelStyle(BlueIcon())
             }
             .onAppear {
                 // test hook -scroll-help
@@ -311,8 +319,11 @@ struct HelpView: View {
             }
             }
             .navigationDestination(isPresented: $openCredits) { CreditsView() }
-            .navigationTitle("How it works")
-            .toolbar { Button("Done") { dismiss() } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+
+    private func part<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        Step(title: title, stage: .now) { content().fixedSize(horizontal: false, vertical: true) }
     }
 }
