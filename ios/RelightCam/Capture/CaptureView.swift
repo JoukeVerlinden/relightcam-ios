@@ -384,6 +384,7 @@ struct CaptureView: View {
         let count = dome.ledCount
         dome.log("run started: \(count) LEDs, \(dome.settleMS) ms light, camera \(camera.exposureText)")
         domeTask = Task { @MainActor in
+            camera.keepPortrait()
             // give the lock a moment to apply before the framing LED goes off
             try? await Task.sleep(for: .milliseconds(150))
             var current = 0

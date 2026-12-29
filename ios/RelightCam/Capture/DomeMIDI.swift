@@ -32,7 +32,7 @@ final class DomeMIDI {
     /// give dome photos the direction of their LED, so the sphere isn't needed
     var useLights: Bool { didSet { defaults.set(useLights, forKey: "dome.useLights") } }
     var lightsAreCustom: Bool { defaults.string(forKey: "dome.lightsName") != nil }
-    static let defaultLightsName = "UAntwerpen dome, 24 LEDs"
+    static let defaultLightsName = "UAntwerpen textile dome, 60 LEDs"
     private(set) var lit: Int?
     private(set) var lastError: String?
     /// Debug builds print dome events to the console.
@@ -90,6 +90,8 @@ final class DomeMIDI {
         } else if let url = Bundle.main.url(forResource: "DomeDefault.lp", withExtension: "txt"),
                   let text = try? String(contentsOf: url, encoding: .utf8) {
             lights = try? LightPositions.parse(text, name: Self.defaultLightsName)
+            // until someone sets a number of LEDs, it is that of the built-in dome
+            if let l = lights, defaults.object(forKey: "dome.ledCount") == nil { ledCount = min(l.count, Self.maxLEDs) }
         } else {
             lights = nil
         }

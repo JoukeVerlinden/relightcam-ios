@@ -67,3 +67,9 @@ jobs:
         with:
           name: pallet-screenshots
           path: /tmp/shots
+
+      - name: Dome sequence over MIDI
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/dt && cp tools/dome_test.swift /tmp/dt/main.swift
+          swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /tmp/dt/main.swift -o /tmp/dt/test && /tmp/dt/test

@@ -1,5 +1,6 @@
 // relightCam light dome controller, USB MIDI (controller wired to the iPhone)
-// LEDs: WS2812B-style RGBW strip (NeoPixel, GRBW order) on pin 6.
+// LEDs: 60 WS2812B (RGB) on D2 with an Arduino Nano ESP32 (the 60-LED dome), or 24 RGBW NeoPixels (GRBW
+// order) on pin 6 with the other boards (the first dome). Change the settings below for another dome.
 // The board appears on the iPhone as a class-compliant USB MIDI device; relightCam switches the LEDs
 // over CoreMIDI:
 //
@@ -9,10 +10,13 @@
 //   Control Change 123 (All Notes Off) or 120 (All Sound Off) -> all LEDs off
 //
 // Boards:
+//   Arduino Nano ESP32: no patch, no MIDI library. In the Boards Manager install "esp32 by Espressif Systems",
+//     version 3 or later ("Arduino ESP32 Boards" has no USB MIDI), and pick esp32 > Arduino Nano ESP32.
+//     To upload again after that, double-press RESET if the port doesn't show up.
 //   Arduino UNO R4 WiFi: needs the USB MIDI patch for the UNO R4 core first
 //     (python3 ../r4-usb-midi/patch_core.py; re-run after updating the board package).
 //   Leonardo, Micro, Pro Micro (ATmega32U4), SAMD boards: MIDIUSB library, no patch.
-// Libraries: Adafruit NeoPixel (and MIDIUSB on the non-R4 boards).
+// Libraries: Adafruit NeoPixel (and MIDIUSB on the 32U4 and SAMD boards).
 // In relightCam: capture screen > interval menu > Dome. The board shows up in the dome row by itself.
 // A USB serial port comes with it (115200 baud) and logs every LED change.
 //
@@ -31,15 +35,30 @@
   #endif
   void __USBInstallMIDI() {}  // asks the patched core for a USB MIDI interface
   #define LOG SerialUSB
+#elif defined(ARDUINO_ARCH_ESP32)
+  #if !__has_include(<USBMIDI.h>)
+    #error "Install 'esp32 by Espressif Systems' 3.x in the Boards Manager and pick its Arduino Nano ESP32"
+  #endif
+  #include <USB.h>
+  #include <USBMIDI.h>
+  USBMIDI usbMidi("RTI dome");  // made before setup(), so it is part of the USB device from the start
+  #define LOG Serial
 #else
   #include <MIDIUSB.h>
   #define LOG Serial
 #endif
 
+#if defined(ARDUINO_ARCH_ESP32)
+const int LED_PIN = D2;
+const int NUM_LEDS = 60;
+const bool RGBW = false;  // LEDs without a white chip: white is red, green and blue together
+#else
 const int LED_PIN = 6;
-const int NUM_LEDS = 24;  // LEDs on the strip (the current dome has 24)
+const int NUM_LEDS = 24;
+const bool RGBW = true;
+#endif
 
-Adafruit_NeoPixel strip(NUM_LEDS, LED_PIN, NEO_GRBW + NEO_KHZ800);
+Adafruit_NeoPixel strip(NUM_LEDS, LED_PIN, (RGBW ? NEO_GRBW : NEO_GRB) + NEO_KHZ800);
 
 void allOff() {
   strip.clear();
@@ -51,7 +70,8 @@ void ledOn(byte n, byte velocity) {
   if (n >= NUM_LEDS) return;
   // one LED at a time: a photo must be lit by a single, known LED
   strip.clear();
-  strip.setPixelColor(n, strip.Color(0, 0, 0, map(velocity, 1, 127, 2, 255)));  // white channel only
+  byte v = map(velocity, 1, 127, 2, 255);
+  strip.setPixelColor(n, RGBW ? strip.Color(0, 0, 0, v) : strip.Color(v, v, v));
   strip.show();
   LOG.print("on ");
   LOG.print(n + 1);
@@ -73,6 +93,11 @@ bool readMidi(byte &status, byte &d1, byte &d2) {
   if (!tud_midi_available() || !tud_midi_packet_read(p)) return false;
   status = p[1]; d1 = p[2]; d2 = p[3];
   return true;
+#elif defined(ARDUINO_ARCH_ESP32)
+  midiEventPacket_t rx;
+  if (!usbMidi.readPacket(&rx)) return false;
+  status = rx.byte1; d1 = rx.byte2; d2 = rx.byte3;
+  return true;
 #else
   midiEventPacket_t rx = MidiUSB.read();
   if (rx.header == 0) return false;
@@ -84,8 +109,14 @@ bool readMidi(byte &status, byte &d1, byte &d2) {
 void setup() {
 #if defined(ARDUINO_ARCH_RENESAS)
   __USBStart();  // the R4 WiFi core doesn't start native USB by itself
+#elif defined(ARDUINO_ARCH_ESP32)
+  usbMidi.begin();
+  USB.begin();
 #endif
   LOG.begin(115200);
+#if defined(ARDUINO_ARCH_ESP32)
+  LOG.setTxTimeoutMs(0);  // never wait for a computer that reads the log
+#endif
   strip.begin();
   allOff();
 }

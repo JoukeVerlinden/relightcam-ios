@@ -212,6 +212,10 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         }
     }
 
+    /// Saves the next photos upright, whatever the phone's tilt: lying flat on a dome it has no reliable "up",
+    /// and the dome's light directions count from the top of the phone.
+    func keepPortrait() { captureRotation = 90 }
+
     func setLocked(_ lock: Bool) {
         let angle = rotationCoordinator?.videoRotationAngleForHorizonLevelCapture ?? 90
         captureRotation = angle.isFinite ? angle : 90

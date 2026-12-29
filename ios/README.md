@@ -54,7 +54,7 @@ orbiting raking light) and, at the end, live AR recorded on an iPhone 13 Pro.
 <img src="docs/relightcam-dome.gif" width="360" alt="The UAntwerpen light dome: a laser-cut frame over a textile, the iPhone on top and the Arduino beside it; after one tap the LEDs light one after another">
 </p>
 
-The current UAntwerpen dome: a laser-cut frame with 24 RGBW LEDs over a textile, an Arduino UNO R4 WiFi
+The first UAntwerpen dome: a laser-cut frame with 24 RGBW LEDs over a textile, an Arduino UNO R4 WiFi
 beside it and the iPhone on top, wired by USB. One tap on the red button and relightCam lights each LED
 in turn and takes one photo per LED.
 
@@ -63,11 +63,11 @@ faster and easier to repeat. relightCam drives the dome itself over **CoreMIDI**
 capture screen's interval menu, and the red button lights each LED in turn (MIDI note *n* = LED *n*) and
 takes one photo per LED, using the first camera frame exposed entirely under that LED. The dome's
 controller is an Arduino wired to the iPhone as a USB MIDI device. Each photo records its LED number and gets that
-LED's direction from the dome's light positions (a relight `.lp`; the current 24-LED dome is built in,
-another can be imported), so no sphere is needed.
+LED's direction from the dome's light positions (a relight `.lp`; the UAntwerpen 60-LED textile dome
+is built in, another can be imported), so no sphere is needed.
 
-The protocol, the capture timing and an example sketch for an Arduino UNO R4 WiFi with an RGBW NeoPixel
-strip are in [docs/dome-midi.md](docs/dome-midi.md).
+The protocol, the capture timing and an example sketch for an Arduino Nano ESP32 (60-LED dome)
+or an UNO R4 WiFi with an RGBW NeoPixel strip are in [docs/dome-midi.md](docs/dome-midi.md).
 
 ### Open-source dome (in development)
 
@@ -231,7 +231,7 @@ swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /t
   no RTI, a missing plane, not a zip, a path leaving the folder).
 - `dome_test` runs the light dome sequence (55 LEDs) against a virtual MIDI device: one photo per LED,
   on → photo → off, never two LEDs lit, all off at the end and after a cancel. It also reads the
-  default .lp (24 LEDs) and checks .lp parsing (line ends, comments, errors) and importing a custom file.
+  default .lp (60 LEDs) and checks .lp parsing (line ends, comments, errors) and importing a custom file.
 - `pallet_test` (also runs on Linux) checks the scale, the patch positions, ΔE00 against published values, the
   `.csv` import and the colour fit on synthetic photos with a colour cast, noise and camera contrast.
 - `pallet_rti_test` goes from synthetic photo files with the pallet in view to a corrected RTI, and hands the
