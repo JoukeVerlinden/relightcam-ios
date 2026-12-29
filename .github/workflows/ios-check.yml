@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   check:
-    runs-on: macos-26
+    runs-on: macos-26-intel # the Arm Macs were never assigned to this job (GitHub capacity)
     timeout-minutes: 40
     defaults:
       run:
