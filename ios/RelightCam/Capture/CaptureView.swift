@@ -139,6 +139,7 @@ struct CaptureView: View {
         .onChange(of: domeMode) { _, on in
             domeMessage = nil
             if on { dome.refresh(); dome.showPreview() } else { dome.allOff() }
+            camera.fixedWhiteBalance = on ? PalletStore.whiteBalance : nil
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
@@ -146,11 +147,13 @@ struct CaptureView: View {
             camera.nextIndex = project.nextFrameIndex()
             camera.onSaved = { name, w, h in
                 project.appendFrame(name, width: w, height: h)
+                if project.meta.setup == nil { project.meta.setup = camera.setup(width: w, height: h); project.save() }
                 // light dome: the photo gets its LED's direction from the dome's light file
                 if project.meta.leds?[name] != nil, let l = dome.lights, dome.useLights {
                     project.applyDomeLights(source: l.name) { dome.direction(forLED: $0) }
                 }
             }
+            camera.fixedWhiteBalance = domeMode ? PalletStore.whiteBalance : nil
             camera.start()
             hudTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in camera.refreshExposureText() }
             onScreen = true

@@ -29,6 +29,7 @@ struct ProjectView: View {
     @State private var showViewer = false
     @State private var showSphere = false
     @State private var showCloth = false
+    @State private var showPallet = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -88,6 +89,8 @@ struct ProjectView: View {
                     }
                     .disabled(project.meta.frames.isEmpty)
                 } header: { Text("1 · Light directions") }
+
+                PalletSection(project: project, open: $showPallet)
 
                 Section {
                     Picker("Basis", selection: $basis) {
@@ -169,6 +172,7 @@ struct ProjectView: View {
         .fullScreenCover(isPresented: $showCapture) { CaptureView(project: project) }
         .navigationDestination(isPresented: $showViewer) { ViewerView(project: project) }
         .navigationDestination(isPresented: $showSphere) { SphereView(project: project) }
+        .navigationDestination(isPresented: $showPallet) { PalletView(project: project) }
         .navigationDestination(isPresented: $showCloth) { ClothViewerView(project: project) }
         .onAppear {
             if let b = project.meta.rti?.basis { basis = b }
@@ -176,6 +180,7 @@ struct ProjectView: View {
             if args.contains("-open-viewer") && project.hasRTI { showViewer = true }
             if args.contains("-open-sphere") { showSphere = true }
             if args.contains("-open-capture") { showCapture = true }
+            if args.contains("-open-pallet") { showPallet = true }
             if args.contains("-open-cloth") && project.hasRTI { showCloth = true }
         }
     }
@@ -201,16 +206,18 @@ struct ProjectView: View {
         // keep the cloth viewer's cutout across rebuilds (the builder recreates rti/)
         let savedMask = try? Data(contentsOf: out.appendingPathComponent("mask.png"))
         let pixelSize: (Int) -> Double? = { [project] w in project.rtiPixelSizeMM(rtiWidth: w) }
+        let pallet = project.meta.pallet, colour = pallet?.fit
         building = true
         buildProgress = 0
         buildStatus = "Starting…"
         do {
             let r = try await Task.detached(priority: .userInitiated) {
-                try RTIBuilder.build(frames: frames, lights: lights, basis: b, maxSide: side, output: out, pixelSizeMM: pixelSize) { p, s in
+                try RTIBuilder.build(frames: frames, lights: lights, basis: b, maxSide: side, output: out, pixelSizeMM: pixelSize, colour: colour) { p, s in
                     Task { @MainActor in buildProgress = p; buildStatus = s }
                 }
             }.value
-            project.meta.rti = RTIMeta(basis: b, width: r.width, height: r.height, lightsUsed: r.lightsUsed, date: Date(), seconds: r.seconds)
+            project.meta.rti = RTIMeta(basis: b, width: r.width, height: r.height, lightsUsed: r.lightsUsed, date: Date(), seconds: r.seconds,
+                                       colour: colour == nil ? nil : pallet?.reference?.name)
             project.save()
             if let savedMask { try? savedMask.write(to: out.appendingPathComponent("mask.png")) }
             else if project.meta.source == "demo-textile" { DemoMask.write(for: project) }

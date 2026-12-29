@@ -25,6 +25,10 @@ extension Project {
             let w = Float(Double(fw) * mm / 1000)
             return (SIMD2(w, w * aspect), "from the imported RTI")
         }
+        if let p = meta.pallet, p.mmPerPixel > 0 {
+            let w = Float(Double(fw) * p.mmPerPixel / 1000)
+            return (SIMD2(w, w * aspect), "from the 50 mm marks on the pallet")
+        }
         if let d = meta.sphereDiameterMM, d > 0, let s = meta.sphere, s.r > 0 {
             let w = Float(Double(fw) * d / (2 * s.r) / 1000)
             return (SIMD2(w, w * aspect), String(format: "from the %.0f mm sphere", d))

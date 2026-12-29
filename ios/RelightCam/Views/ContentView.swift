@@ -83,6 +83,9 @@ struct ContentView: View {
             if args.contains("-autorun-textile") { await autorun(.textile) } else if args.contains("-autorun") { await autorun(.tablet) }
             if args.contains("-open-help") { showHelp = true }
             #if DEBUG
+            // test hook -open-project <name>
+            if let i = args.firstIndex(of: "-open-project"), i + 1 < args.count,
+               let p = store.projects.first(where: { $0.meta.name == args[i + 1] }) { path = [p] }
             // test hook -import-rti <path>: import an RTI zip or folder as the menu does
             // (a relative path is taken inside the app's Documents folder, for testing on a phone)
             if let i = args.firstIndex(of: "-import-rti"), i + 1 < args.count {
@@ -275,6 +278,11 @@ struct HelpView: View {
                 }
                 Section("Light dome (optional)") {
                     Text("With a light dome, choose Dome in the capture screen's interval menu. Connect the dome's Arduino with a USB cable, frame with the framing LED on, tap Lock, then press the red button: relightCam lights each LED in turn and takes one photo per LED. The dome's light positions (a relight .lp file, the current 24-LED dome by default) give every photo its light direction, so no sphere is needed.")
+                }
+                Section("Calibration pallet (optional)") {
+                    Text("The pallet gives the RTI its real size and corrected colours. Push it into the dome and scan it once. In the project, tap Mark the pallet, put L and R on the two checkered corners (50 mm apart) and tap Read pallet.")
+                    Text("Colours need a reference: import the measured values of the card (CIELAB, D50, 2°) as a .csv, or use one scan as the reference for the others. The second makes scans comparable, but says nothing about absolute colour.")
+                    Text("Then take the pallet out. Next scans can use the same calibration as long as the zoom and the height of the phone stay the same.")
                 }
                 Section("Process") {
                     Text("Mark the sphere, detect the lights, build the RTI, then explore it: drag to move the light, or switch on Tilt and tilt the phone.")

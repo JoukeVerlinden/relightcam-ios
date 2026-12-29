@@ -8,6 +8,8 @@ struct RTIMeta: Codable, Equatable {
     var lightsUsed: Int
     var date: Date
     var seconds: Double
+    /// name of the card reference the colours were corrected with
+    var colour: String?
 }
 
 struct ProjectMeta: Codable {
@@ -32,6 +34,10 @@ struct ProjectMeta: Codable {
     var lightsFrom: String?
     /// imported RTI: real size, mm per pixel (from its info.json)
     var pixelSizeMM: Double?
+    /// scale and colour from the calibration pallet
+    var pallet: PalletCalibration?
+    /// camera settings of the first photo taken with the app
+    var setup: CaptureSetup?
 }
 
 /// One capture session = one folder in Documents/Projects (visible in the Files app).
@@ -104,10 +110,29 @@ final class Project: Identifiable, Hashable {
         return n
     }
 
-    /// mm per pixel of the RTI (from the sphere diameter), for relight's pixelSizeInMM.
+    /// mm per pixel of the full-size photos: from the marks on the calibration pallet, or else the sphere diameter
+    var framePixelSizeMM: Double? {
+        if let p = meta.pallet, p.mmPerPixel > 0 { return p.mmPerPixel }
+        guard let d = meta.sphereDiameterMM, d > 0, let s = meta.sphere, s.r > 0 else { return nil }
+        return d / (2 * s.r)
+    }
+
+    /// mm per pixel of the RTI, for relight's pixelSizeInMM.
     func rtiPixelSizeMM(rtiWidth: Int) -> Double? {
-        guard let d = meta.sphereDiameterMM, d > 0, let s = meta.sphere, s.r > 0, rtiWidth > 0 else { return nil }
-        return d / (2 * s.r) * Double(meta.frameWidth) / Double(rtiWidth)
+        guard let mm = framePixelSizeMM, rtiWidth > 0 else { return nil }
+        return mm * Double(meta.frameWidth) / Double(rtiWidth)
+    }
+
+    /// Takes over the calibration of a scan with the pallet in view, for a scan without it: the scale when photo
+    /// size and zoom are the same, the colours only when the white balance is too. False when nothing can be used.
+    func takePallet(from other: Project) -> Bool {
+        guard var c = other.meta.pallet, let mine = meta.setup, let theirs = other.meta.setup, mine.sameScale(as: theirs) else { return false }
+        if !mine.sameColour(as: theirs) { c.fit = nil; c.reference = nil; c.observed = [] }
+        c.takenFrom = other.meta.name
+        c.date = Date()
+        meta.pallet = c
+        save()
+        return true
     }
 
     func save() {

@@ -46,7 +46,7 @@ enum RTIBuilder {
     /// coefficient planes as soon as it is decoded. Memory is O(planes × pixels), not O(photos × pixels).
     static func build(frames: [URL], lights: [[Double]], basis: RTIBasis, maxSide: Int, output: URL,
                       jpegQuality: Double = 1.0, computeNormals: Bool = true,
-                      pixelSizeMM: ((Int) -> Double?)? = nil,
+                      pixelSizeMM: ((Int) -> Double?)? = nil, colour: ColorFit? = nil,
                       progress: (Double, String) -> Void) throws -> RTIBuildResult {
         let t0 = Date()
         let k = basis.nCoeffs
@@ -67,6 +67,7 @@ enum RTIBuilder {
         }
         let Q = computeNormals ? LinAlg.pseudoInverse(lights.map { [$0[0], $0[1], $0[2]] }, ridge: 1e-7) : nil
 
+        let corrector = colour.map(ColorCorrector.init)
         let coef = UnsafeMutablePointer<Float>.allocate(capacity: nplanes * npx)
         coef.initialize(repeating: 0, count: nplanes * npx)
         defer { coef.deallocate() }
@@ -86,6 +87,10 @@ enum RTIBuilder {
                 }
                 let px = ImageUtils.rgba(img, width: W, height: H)
                 px.withUnsafeBufferPointer { p in
+                    if let corrector {
+                        corrector.apply(rgba: p.baseAddress!, count: npx, planes: ch)
+                        return
+                    }
                     var s: Float = 1.0 / 255.0
                     for c in 0..<3 {
                         vDSP_vfltu8(p.baseAddress! + c, 4, ch + c * npx, 1, n)

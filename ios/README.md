@@ -35,6 +35,7 @@ orbiting raking light) and, at the end, live AR recorded on an iPhone 13 Pro.
    Or use a [light dome](#light-dome), import photos, or try **Demo capture: silk textile**.
 2. **Light directions.** Place a circle on the sphere; the app finds the highlight in every photo.
    Enter the sphere's real diameter to give the RTI its real size.
+   Optional: the [calibration pallet](#calibration-pallet) gives the real size and corrected colours.
 3. **Build RTI.** PTM or HSH, written in relight's web format.
 4. **View**, with two viewers:
    - **Open relightable image**: the classic 2D RTI viewer. Drag, or tilt the phone, to move the light.
@@ -74,6 +75,28 @@ The University of Antwerp is developing an open-source light dome that you can b
 laser-cut parts, an Arduino and affordable electronics. The laser-cutting files, the electronics and the
 Arduino code will be published in this repository.
 
+## Calibration pallet
+
+A 3D-printed hand tool that is pushed into the dome, with two checkered marks 50 mm apart and a card with 12
+printed colour patches. It gives a scan its real size and corrected colours, without a sphere or a bought
+colour chart.
+
+1. Scan once with the pallet in view. In the project, tap *Mark the pallet*, drag **L** (the side of the hook)
+   and **R** onto the checkered corners and tap *Read pallet*.
+2. The marks give the millimetres per pixel. The patches are averaged over the photos lit from above 40°,
+   because lower LEDs throw the shadow of the handle on the card.
+3. Colours need a reference (palette button): a `.csv` with the measured CIELAB values of the card (D50, 2°;
+   columns `vlakje`/`patch`, `gemeten_L`/`L`, `gemeten_a`/`a`, `gemeten_b`/`b`; commas or semicolons), or an
+   earlier scan. A scan as reference makes scans comparable; it isn't absolute colour.
+4. The app fits a 3×3 matrix and one exponent (for the contrast the camera adds) on linear RGB and corrects
+   every photo before the RTI fit. The reported colour difference (ΔE00) is that of each patch with a correction
+   made from the other 11.
+5. Take the pallet out and scan on. *Use the calibration of another scan* takes the scale over when photo size
+   and zoom are the same, and the colours when the white balance is too. Dome captures lock to the white balance
+   of the last colour calibration for that; *Forget the reference* releases it.
+
+Share RTI adds `calibration.csv` with the patches and their ΔE00.
+
 ## Pipeline
 
 | Step | relight equivalent | File |
@@ -81,6 +104,7 @@ Arduino code will be published in this repository.
 | Capture: locked focus/exposure/WB, full-res frames, interval timer | RelightLab image set | `Capture/` |
 | Max-composite + sphere circle | `SpherePicking` | `Views/SphereView.swift` |
 | Highlight → light direction (threshold sweep, shrinking-window centroid, 2× reflection angle) | `Sphere::findHighlight`, `Sphere::computeDirections` (orthographic) | `Core/LightDetection.swift` |
+| Scale and colour correction from the calibration pallet (optional) | | `Core/PalletCalibration.swift`, `Core/PalletReading.swift`, `Views/PalletView.swift` |
 | PTM (6) / HSH (9) per-channel least squares, streamed photo by photo | `RtiBuilder` with `-b ptm` / `-b hsh`, colorspace rgb | `Core/RTIBuilder.swift`, `Core/RTIBasis.swift` |
 | Photometric-stereo normal map | relight-normals (simplified, Lambertian LSQ) | `Core/RTIBuilder.swift` |
 | Output `info.json` (+ `pixelSizeInMM`) and `plane_N.jpg` | relight web format | `Core/RTIBuilder.swift` |
@@ -189,6 +213,12 @@ swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/ri/main.swift -o
 
 mkdir -p /tmp/dt && cp tools/dome_test.swift /tmp/dt/main.swift
 swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /tmp/dt/main.swift -o /tmp/dt/test && /tmp/dt/test
+
+mkdir -p /tmp/pt && cp tools/pallet_test.swift /tmp/pt/main.swift
+swiftc -O RelightCam/Core/PalletCalibration.swift /tmp/pt/main.swift -o /tmp/pt/test && /tmp/pt/test
+
+mkdir -p /tmp/pr && cp tools/pallet_rti_test.swift /tmp/pr/main.swift
+swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/pr/main.swift -o /tmp/pr/test && /tmp/pr/test /tmp/pr/out
 ```
 
 - `pipeline_test` renders a synthetic capture (embossed tablet plus a mirror sphere, 34 known lights),
@@ -202,6 +232,13 @@ swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /t
 - `dome_test` runs the light dome sequence (55 LEDs) against a virtual MIDI device: one photo per LED,
   on → photo → off, never two LEDs lit, all off at the end and after a cancel. It also reads the
   default .lp (24 LEDs) and checks .lp parsing (line ends, comments, errors) and importing a custom file.
+- `pallet_test` (also runs on Linux) checks the scale, the patch positions, ΔE00 against published values, the
+  `.csv` import and the colour fit on synthetic photos with a colour cast, noise and camera contrast.
+- `pallet_rti_test` goes from synthetic photo files with the pallet in view to a corrected RTI, and hands the
+  calibration on to a second scan.
+
+`.github/workflows/ios-check.yml` builds the app and runs both pallet tests and `pipeline_test` on every pull
+request.
 
 Simulator test hooks (launch arguments):
 - RTI import (Debug builds): `-import-rti <zip or folder>` imports it as the menu does (a relative path is
@@ -209,7 +246,8 @@ Simulator test hooks (launch arguments):
   --domain-type appDataContainer` can be used; `../tmp/…` reaches the app's tmp folder) and prints
   `[import]` and `[rti]` lines.
 - Pipeline and screens: `-autorun` / `-autorun-textile` (demo → detect → HSH build), `-open-viewer`,
-  `-open-sphere`, `-open-capture`, `-open-cloth`, `-scroll-view`.
+  `-open-sphere`, `-open-pallet`, `-open-capture`, `-open-cloth`, `-scroll-view`, `-open-project <name>` (Debug
+  builds).
 - How it works and credits: `-open-help`, `-scroll-help`, `-open-credits`, `-open-license`.
 - 2D viewer: `-light x,y`, `-mode n`, `-animate-light`.
 - Cloth viewer: `-cloth-support board|dressForm|free`, `-cloth-form …`, `-cloth-material …`,
@@ -235,6 +273,9 @@ Simulator test hooks (launch arguments):
   lower the resolution if a build stops.
 - The dome needs a cable: USB-C iPhones (15 and later) take the Arduino on a plain USB-C cable; Lightning
   iPhones need Apple's Lightning to USB 3 Camera Adapter with a charger in it (not yet tested).
+- The calibration pallet has only been tested on synthetic photos. Its marks lie 1–2 mm above the cloth, which
+  makes the scale about 1 % off at 17 cm distance (estimated), and the app can't check that the phone still hangs at the
+  same height when a scan takes over a calibration.
 - iPhone and iPad only: the App Store doesn't offer relightCam on Macs or Apple Vision Pro, which have no back camera
   to capture with.
 
