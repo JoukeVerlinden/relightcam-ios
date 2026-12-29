@@ -152,8 +152,8 @@ check(!second.takePallet(from: first), "photos from elsewhere: refused")
 second.meta.setup = setup
 _ = second.takePallet(from: first)
 
-let zip = try Exporter.exportRTI(first)
-check(FileManager.default.fileExists(atPath: zip.path), "RTI with calibration.csv exported")
+let shared = try Exporter.exportRTI(first)
+check(FileManager.default.fileExists(atPath: shared.path), "RTI with calibration.csv exported")
 let rows = r.calibration.csv.split(separator: "\n")
 check(rows.count == 13 && rows.allSatisfy { $0.split(separator: ",").count == 10 }, "calibration.csv: 12 patches, 10 columns")
 
