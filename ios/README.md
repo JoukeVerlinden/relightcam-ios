@@ -235,7 +235,8 @@ swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /t
 - `pallet_test` (also runs on Linux) checks the scale, the patch positions, ΔE00 against published values, the
   `.csv` import and the colour fit on synthetic photos with a colour cast, noise and camera contrast.
 - `pallet_rti_test` goes from synthetic photo files with the pallet in view to a corrected RTI, and hands the
-  calibration on to a second scan.
+  calibration on to a second scan. To try the pallet screen without a dome, copy the two projects it writes to
+  `<out>/Projects` to the phone (Files › On My iPhone › relightCam › Projects) and reopen the app.
 
 `.github/workflows/ios-check.yml` builds the app and runs both pallet tests and `pipeline_test` on every pull
 request.
