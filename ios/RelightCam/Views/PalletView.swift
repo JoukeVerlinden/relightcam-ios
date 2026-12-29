@@ -382,14 +382,14 @@ struct PalletSection: View {
                     }
                 } label: { Label("Use the calibration of another scan", systemImage: "square.on.square") }
                 .disabled(project.meta.frames.isEmpty)
+                .alert("Can't use that calibration", isPresented: $refused) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("Both scans must be taken with this app's camera, at the same zoom and photo size. Scan the pallet again with the settings of this scan.")
+                }
             }
         } header: { Text("Calibration pallet (optional)") } footer: {
             Text("Gives the RTI its real size and corrected colours. Scan once with the pallet in view, take it out, and use that calibration for the next scans with the same zoom and height.")
-        }
-        .alert("Can't use that calibration", isPresented: $refused) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Both scans must be taken with this app's camera, at the same zoom and photo size. Scan the pallet again with the settings of this scan.")
         }
     }
 
