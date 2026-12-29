@@ -26,6 +26,10 @@ struct ProjectMeta: Codable {
     var rti: RTIMeta?
     /// real diameter of the reflective sphere: gives the RTI its real size (mm per pixel)
     var sphereDiameterMM: Double?
+    /// scale and colour from the calibration pallet
+    var pallet: PalletCalibration?
+    /// camera settings of the first photo taken with the app
+    var setup: CaptureSetup?
     /// 3D cloth viewer settings, so a sample opens the same way next time
     var cloth: ClothSettings?
     /// light dome captures: the LED (0-based, = MIDI note) that lit each frame, by file name
@@ -34,10 +38,6 @@ struct ProjectMeta: Codable {
     var lightsFrom: String?
     /// imported RTI: real size, mm per pixel (from its info.json)
     var pixelSizeMM: Double?
-    /// scale and colour from the calibration pallet
-    var pallet: PalletCalibration?
-    /// camera settings of the first photo taken with the app
-    var setup: CaptureSetup?
 }
 
 /// One capture session = one folder in Documents/Projects (visible in the Files app).
@@ -110,17 +110,18 @@ final class Project: Identifiable, Hashable {
         return n
     }
 
+    /// mm per pixel of the RTI (from the sphere diameter), for relight's pixelSizeInMM.
+    /// With a calibration pallet its marks are used instead.
+    func rtiPixelSizeMM(rtiWidth: Int) -> Double? {
+        guard let mm = framePixelSizeMM, rtiWidth > 0 else { return nil }
+        return mm * Double(meta.frameWidth) / Double(rtiWidth)
+    }
+
     /// mm per pixel of the full-size photos: from the marks on the calibration pallet, or else the sphere diameter
     var framePixelSizeMM: Double? {
         if let p = meta.pallet, p.mmPerPixel > 0 { return p.mmPerPixel }
         guard let d = meta.sphereDiameterMM, d > 0, let s = meta.sphere, s.r > 0 else { return nil }
         return d / (2 * s.r)
-    }
-
-    /// mm per pixel of the RTI, for relight's pixelSizeInMM.
-    func rtiPixelSizeMM(rtiWidth: Int) -> Double? {
-        guard let mm = framePixelSizeMM, rtiWidth > 0 else { return nil }
-        return mm * Double(meta.frameWidth) / Double(rtiWidth)
     }
 
     /// Takes over the calibration of a scan with the pallet in view, for a scan without it: the scale when photo

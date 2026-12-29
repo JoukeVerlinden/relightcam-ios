@@ -211,14 +211,14 @@ swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/ct/main.swift -o
 mkdir -p /tmp/ri && cp tools/rti_import_test.swift /tmp/ri/main.swift
 swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/ri/main.swift -o /tmp/ri/test && /tmp/ri/test /tmp/ri/out
 
-mkdir -p /tmp/dt && cp tools/dome_test.swift /tmp/dt/main.swift
-swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /tmp/dt/main.swift -o /tmp/dt/test && /tmp/dt/test
-
 mkdir -p /tmp/pt && cp tools/pallet_test.swift /tmp/pt/main.swift
 swiftc -O RelightCam/Core/PalletCalibration.swift /tmp/pt/main.swift -o /tmp/pt/test && /tmp/pt/test
 
 mkdir -p /tmp/pr && cp tools/pallet_rti_test.swift /tmp/pr/main.swift
 swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/pr/main.swift -o /tmp/pr/test && /tmp/pr/test /tmp/pr/out
+
+mkdir -p /tmp/dt && cp tools/dome_test.swift /tmp/dt/main.swift
+swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /tmp/dt/main.swift -o /tmp/dt/test && /tmp/dt/test
 ```
 
 - `pipeline_test` renders a synthetic capture (embossed tablet plus a mirror sphere, 34 known lights),

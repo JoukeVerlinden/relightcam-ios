@@ -28,8 +28,8 @@ struct ProjectView: View {
     @State private var newName = ""
     @State private var showViewer = false
     @State private var showSphere = false
-    @State private var showCloth = false
     @State private var showPallet = false
+    @State private var showCloth = false
 
     var body: some View {
         ScrollViewReader { proxy in
