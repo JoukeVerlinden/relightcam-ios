@@ -139,6 +139,7 @@ extension View {
             .toolbarBackground(Look.page, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
+            .statusBarHidden() // the clock stays black, because the app is light: unreadable on grey
             .environment(\.colorScheme, .dark)
     }
 

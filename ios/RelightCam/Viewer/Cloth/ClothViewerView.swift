@@ -128,7 +128,7 @@ struct ClothViewerView: View {
             }
             if showPanel && !showMask { panel.environment(\.colorScheme, .dark) }
         }
-        .navigationTitle(model.arMode ? "AR" : "3D cloth")
+        .navigationTitle("") // the buttons leave no room for one
         .navigationBarTitleDisplayMode(.inline)
         .greyRoom()
         .toolbar {
