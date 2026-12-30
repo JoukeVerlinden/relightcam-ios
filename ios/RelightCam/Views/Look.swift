@@ -7,6 +7,8 @@ import SwiftUI
 
 enum Look {
     static let page = pair(0xFFFFFF, 0x1C1C1C)
+    /// the grey of `page` in the tools, for the bar above them: the bar follows the app, which is light
+    static let room = Color(uiColor: color(0x1C1C1C))
     static let panel = pair(0xFFFFFF, 0x272727)
     static let pale = pair(0xF6F8FB, 0x303030)
     static let ink = Color(uiColor: inkUI)
@@ -129,6 +131,16 @@ struct Page<Content: View>: View {
 @Observable final class GreyScreens {
     static let shared = GreyScreens()
     var open = 0
+
+    /// iOS 18 draws the title and the back button in the app's light colours, although `greyRoom` asks for a dark bar.
+    /// There the app paints them itself.
+    static let paintsBar: Bool = {
+        if #available(iOS 26, *) { return false }
+        if #available(iOS 18, *) { return true }
+        return false
+    }()
+    /// the back button takes the colour of the whole app
+    var tint: Color { Self.paintsBar && open > 0 ? .white : Look.blue }
 }
 
 private struct NoClock: ViewModifier {
@@ -148,10 +160,20 @@ extension View {
             .toolbarBackground(Look.page, for: .navigationBar)
     }
 
-    /// The grey room around a photo or a cloth.
-    func greyRoom() -> some View {
+    /// The grey room around a photo or a cloth. `title` is what the bar shows.
+    func greyRoom(_ title: String = "") -> some View {
         background(Look.page)
-            .toolbarBackground(Look.page, for: .navigationBar)
+            .tint(Look.blue)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if GreyScreens.paintsBar && !title.isEmpty {
+                    ToolbarItem(placement: .principal) {
+                        Text(title).font(.inter(size: 16, .medium, relativeTo: .headline)).foregroundStyle(.white).lineLimit(1)
+                    }
+                }
+            }
+            .toolbarBackground(Look.room, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .environment(\.colorScheme, .dark)

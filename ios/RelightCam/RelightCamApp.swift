@@ -16,7 +16,7 @@ struct RelightCamApp: App {
             ContentView()
                 .environment(store)
                 .font(.inter(.body))
-                .tint(Look.blue)
+                .tint(GreyScreens.shared.tint)
                 .statusBarHidden(GreyScreens.shared.open > 0)
                 .preferredColorScheme(.light) // white pages, as in the dome's booklet; the tools are grey
         }

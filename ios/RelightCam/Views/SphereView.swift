@@ -80,9 +80,7 @@ struct SphereView: View {
             .clipped()
             panel
         }
-        .navigationTitle("Sphere and lights")
-        .navigationBarTitleDisplayMode(.inline)
-        .greyRoom()
+        .greyRoom("Sphere and lights")
         .task { await prepare() }
         .onDisappear { project.save() }
     }

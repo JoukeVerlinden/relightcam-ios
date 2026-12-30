@@ -53,9 +53,7 @@ struct PalletView: View {
             .clipped()
             panel
         }
-        .navigationTitle("Calibration pallet")
-        .navigationBarTitleDisplayMode(.inline)
-        .greyRoom()
+        .greyRoom("Calibration pallet")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { referenceMenu }
         }

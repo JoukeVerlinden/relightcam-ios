@@ -128,9 +128,7 @@ struct ClothViewerView: View {
             }
             if showPanel && !showMask { panel.environment(\.colorScheme, .dark) }
         }
-        .navigationTitle("") // the buttons leave no room for one
-        .navigationBarTitleDisplayMode(.inline)
-        .greyRoom()
+        .greyRoom() // no title: the buttons leave no room for one
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Group {
@@ -452,6 +450,7 @@ struct ClothSettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .tint(Look.blue)
         .preferredColorScheme(.dark)
     }
 }

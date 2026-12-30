@@ -91,9 +91,7 @@ struct ViewerView: View {
                 .padding(.bottom, 8)
             }
         }
-        .navigationTitle(project.meta.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .greyRoom()
+        .greyRoom(project.meta.name)
         .onAppear {
             // recording hook: sweep the light around at a raking angle
             if ProcessInfo.processInfo.arguments.contains("-animate-light") {

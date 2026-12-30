@@ -203,6 +203,7 @@ struct MaskEditorView: View {
                 if let r = testRegion() { part = .pattern; settings.repeatRect = r }
             }
         }
+        .tint(Look.blue)
         .preferredColorScheme(.dark)
         // painting downwards shouldn't pull the panel away
         .interactiveDismissDisabled()
