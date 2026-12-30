@@ -152,7 +152,7 @@ check(PalletReader.framesForColour(twice).indices == [4, 5, 6, 11, 12, 13], "onl
 var planes = [Float](repeating: -1, count: W * H * 3)
 let t = Date()
 img.withUnsafeBufferPointer { p in
-    planes.withUnsafeMutableBufferPointer { ColorCorrector(fit).apply(rgba: p.baseAddress!, count: W * H, planes: $0.baseAddress!) }
+    planes.withUnsafeMutableBufferPointer { ColorCorrector(fit).apply(rgba: p.baseAddress!, width: W, height: H, planes: $0.baseAddress!) }
 }
 let seconds = Date().timeIntervalSince(t)
 var worst = 0.0

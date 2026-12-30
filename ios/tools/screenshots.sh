@@ -62,6 +62,7 @@ shot 12-cutout 6 -open-project "Cloth scan" -open-cloth -cloth-open-mask
 shot 13-settings 6 -open-project "Cloth scan" -open-cloth -cloth-open-settings
 shot 14-help 6 -open-help
 shot 15-credits 8 -open-help -open-credits
+shot 17-join 5 -open-project "Cloth scan" -open-join
 shot 16-manual 4 -open-project "Dome scan" -open-capture -open-settings -manual
 
 # a crash leaves a report on the Mac

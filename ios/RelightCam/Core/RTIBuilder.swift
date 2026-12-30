@@ -40,25 +40,63 @@ struct RTIBuildResult {
     var seconds: Double
 }
 
+/// The fitted coefficients of one scan, before they are written: `coef` holds red, green and blue of coefficient 0,
+/// then of coefficient 1, and so on; `normals` holds x, y and z (y up), not yet of length 1.
+final class RTIFit {
+    let width: Int
+    let height: Int
+    let coeffs: Int
+    let coef: UnsafeMutablePointer<Float>
+    let normals: UnsafeMutablePointer<Float>?
+
+    init(width: Int, height: Int, coeffs: Int, normals: Bool) {
+        self.width = width
+        self.height = height
+        self.coeffs = coeffs
+        let n = width * height
+        coef = .allocate(capacity: 3 * coeffs * n)
+        coef.initialize(repeating: 0, count: 3 * coeffs * n)
+        self.normals = normals ? .allocate(capacity: 3 * n) : nil
+        self.normals?.initialize(repeating: 0, count: 3 * n)
+    }
+
+    deinit {
+        coef.deallocate()
+        normals?.deallocate()
+    }
+}
+
 enum RTIBuilder {
+    /// Photos to an RTI in relight's web format. `light` evens out the light first (see LightField).
+    static func build(frames: [URL], lights: [[Double]], basis: RTIBasis, maxSide: Int, output: URL,
+                      jpegQuality: Double = 1.0, computeNormals: Bool = true,
+                      pixelSizeMM: ((Int) -> Double?)? = nil, colour: ColorFit? = nil, light: LightField? = nil,
+                      progress: (Double, String) -> Void) throws -> RTIBuildResult {
+        let t0 = Date()
+        guard let first = frames.first, let size = ImageUtils.orientedSize(of: first) else { throw RelightError.io("Cannot read first photo") }
+        let (W, H) = ImageUtils.fit(width: size.width, height: size.height, maxSide: maxSide)
+        let fit = try fit(frames: frames, lights: lights, basis: basis, width: W, height: H,
+                          computeNormals: computeNormals, colour: colour, light: light) { progress(0.85 * $0, $1) }
+        try write(width: W, height: H, basis: basis, lights: lights, pixelSizeMM: pixelSizeMM.flatMap { $0(W) },
+                  output: output, jpegQuality: jpegQuality,
+                  plane: { UnsafePointer(fit.coef + $0 * 3 * W * H) },
+                  normals: fit.normals.map { n in { UnsafePointer(n) } }) { progress(0.85 + 0.15 * $0, $1) }
+        return RTIBuildResult(width: W, height: H, lightsUsed: frames.count, seconds: Date().timeIntervalSince(t0))
+    }
+
     /// Streaming least-squares fit: because every pixel shares the same light directions, the
     /// solve operator P = (AᵀA)⁻¹Aᵀ is computed once and each photo is accumulated into the
     /// coefficient planes as soon as it is decoded. Memory is O(planes × pixels), not O(photos × pixels).
-    static func build(frames: [URL], lights: [[Double]], basis: RTIBasis, maxSide: Int, output: URL,
-                      jpegQuality: Double = 1.0, computeNormals: Bool = true,
-                      pixelSizeMM: ((Int) -> Double?)? = nil, colour: ColorFit? = nil,
-                      progress: (Double, String) -> Void) throws -> RTIBuildResult {
-        let t0 = Date()
+    static func fit(frames: [URL], lights: [[Double]], basis: RTIBasis, width W: Int, height H: Int,
+                    computeNormals: Bool = true, colour: ColorFit? = nil, light: LightField? = nil,
+                    progress: (Double, String) -> Void) throws -> RTIFit {
         let k = basis.nCoeffs
         guard frames.count == lights.count else { throw RelightError.invalid("Frames and lights mismatch") }
         guard frames.count >= k + 2 else {
             throw RelightError.invalid("\(basis.rawValue.uppercased()) needs at least \(k + 2) photos with a detected light (have \(frames.count)).")
         }
-        guard let size = ImageUtils.orientedSize(of: frames[0]) else { throw RelightError.io("Cannot read first photo") }
-        let (W, H) = ImageUtils.fit(width: size.width, height: size.height, maxSide: maxSide)
         let npx = W * H
         let n = vDSP_Length(npx)
-        let nplanes = 3 * k
         let N = frames.count
 
         let A = lights.map { basis.weights(lx: $0[0], ly: $0[1]) }
@@ -67,13 +105,9 @@ enum RTIBuilder {
         }
         let Q = computeNormals ? LinAlg.pseudoInverse(lights.map { [$0[0], $0[1], $0[2]] }, ridge: 1e-7) : nil
 
-        let corrector = colour.map(ColorCorrector.init)
-        let coef = UnsafeMutablePointer<Float>.allocate(capacity: nplanes * npx)
-        coef.initialize(repeating: 0, count: nplanes * npx)
-        defer { coef.deallocate() }
-        let nrm = UnsafeMutablePointer<Float>.allocate(capacity: 3 * npx)
-        nrm.initialize(repeating: 0, count: 3 * npx)
-        defer { nrm.deallocate() }
+        let corrector = colour != nil || light != nil ? ColorCorrector(colour) : nil
+        let fit = RTIFit(width: W, height: H, coeffs: k, normals: Q != nil)
+        let coef = fit.coef
         let ch = UnsafeMutablePointer<Float>.allocate(capacity: 4 * npx)   // r, g, b, luminance
         defer { ch.deallocate() }
 
@@ -88,7 +122,8 @@ enum RTIBuilder {
                 let px = ImageUtils.rgba(img, width: W, height: H)
                 px.withUnsafeBufferPointer { p in
                     if let corrector {
-                        corrector.apply(rgba: p.baseAddress!, count: npx, planes: ch)
+                        corrector.apply(rgba: p.baseAddress!, width: W, height: H, planes: ch,
+                                        gain: light?.gain[i], cols: light?.cols ?? 1, rows: light?.rows ?? 1)
                         return
                     }
                     var s: Float = 1.0 / 255.0
@@ -110,7 +145,7 @@ enum RTIBuilder {
                             let dst = coef + (j * 3 + c) * npx
                             vDSP_vsma(ch + c * npx, 1, &w, dst, 1, dst, 1, n)
                         }
-                    } else if let Q {
+                    } else if let Q, let nrm = fit.normals {
                         for d in 0..<3 {
                             var w = Float(Q[d][i])
                             let dst = nrm + d * npx
@@ -119,9 +154,18 @@ enum RTIBuilder {
                     }
                 }
             }
-            progress(0.85 * Double(i + 1) / Double(N), "Fitting photo \(i + 1) of \(N)")
+            progress(Double(i + 1) / Double(N), "Fitting photo \(i + 1) of \(N)")
         }
+        return fit
+    }
 
+    /// Writes relight's web format. `plane(j)` gives red, green and blue of coefficient j, `normals` x, y and z.
+    /// They are asked for one at a time, so a large picture doesn't have to be in memory as a whole.
+    static func write(width W: Int, height H: Int, basis: RTIBasis, lights: [[Double]], pixelSizeMM: Double?,
+                      output: URL, jpegQuality: Double = 1.0, plane: (Int) throws -> UnsafePointer<Float>,
+                      normals: (() throws -> UnsafePointer<Float>)?, progress: (Double, String) -> Void) throws {
+        let k = basis.nCoeffs, nplanes = 3 * k, npx = W * H
+        let n = vDSP_Length(npx)
         let fm = FileManager.default
         if fm.fileExists(atPath: output.path) { try fm.removeItem(at: output) }
         try fm.createDirectory(at: output, withIntermediateDirectories: true)
@@ -133,9 +177,10 @@ enum RTIBuilder {
         let tmp = UnsafeMutablePointer<Float>.allocate(capacity: npx)
         defer { tmp.deallocate() }
         for j in 0..<k {
+            let coef = try plane(j)
             for c in 0..<3 {
                 let p = j * 3 + c
-                let src = coef + p * npx
+                let src = coef + c * npx
                 let (lo, hi) = robustRange(src, count: npx)
                 let sc = max(hi - lo, 1e-6)
                 scale[p] = Double(sc)
@@ -152,18 +197,23 @@ enum RTIBuilder {
             // Quality 1.0: ImageIO only disables chroma subsampling at maximum quality, and the three
             // channels hold unrelated coefficients that must not be blurred together.
             try ImageUtils.write(cg, to: output.appendingPathComponent("plane_\(j).jpg"), quality: jpegQuality)
-            progress(0.85 + 0.12 * Double(j + 1) / Double(k), "Writing plane \(j + 1) of \(k)")
+            progress(0.8 * Double(j + 1) / Double(k), "Writing plane \(j + 1) of \(k)")
         }
 
-        if Q != nil {
+        if let normals {
+            let nrm = try normals()
+            func byte(_ v: Float) -> UInt8 {   // −1…1 → 0…255
+                let b: Float = (v * 0.5 + 0.5) * 255 + 0.5
+                return UInt8(max(0, min(255, b)))
+            }
             out.withUnsafeMutableBufferPointer { o in
                 for i in 0..<npx {
                     let x = nrm[i], y = nrm[npx + i], z = nrm[2 * npx + i]
                     let l = (x * x + y * y + z * z).squareRoot()
                     if l > 1e-8 {
-                        o[i * 4] = UInt8(max(0, min(255, (x / l * 0.5 + 0.5) * 255 + 0.5)))
-                        o[i * 4 + 1] = UInt8(max(0, min(255, (y / l * 0.5 + 0.5) * 255 + 0.5)))
-                        o[i * 4 + 2] = UInt8(max(0, min(255, (z / l * 0.5 + 0.5) * 255 + 0.5)))
+                        o[i * 4] = byte(x / l)
+                        o[i * 4 + 1] = byte(y / l)
+                        o[i * 4 + 2] = byte(z / l)
                     } else {
                         o[i * 4] = 128; o[i * 4 + 1] = 128; o[i * 4 + 2] = 255
                     }
@@ -176,13 +226,12 @@ enum RTIBuilder {
 
         let info = RelightInfo(width: W, height: H, format: "jpg", type: basis.rawValue, colorspace: "rgb",
                                lights: lights.flatMap { $0.map { ($0 * 1000).rounded() / 1000 } },
-                               nplanes: nplanes, pixelSizeInMM: pixelSizeMM.flatMap { $0(W) },
+                               nplanes: nplanes, pixelSizeInMM: pixelSizeMM,
                                quality: Int(jpegQuality * 100), materials: [.init(scale: scale, bias: bias)])
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted]
         try enc.encode(info).write(to: output.appendingPathComponent("info.json"))
         progress(1, "Done")
-        return RTIBuildResult(width: W, height: H, lightsUsed: N, seconds: Date().timeIntervalSince(t0))
     }
 
     /// 0.02% / 99.98% percentiles from a subsample: keeps 8-bit precision from being wasted on a few outliers.

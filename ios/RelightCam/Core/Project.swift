@@ -10,6 +10,33 @@ struct RTIMeta: Codable, Equatable {
     var seconds: Double
     /// name of the card reference the colours were corrected with
     var colour: String?
+    /// how the light was evened out (nil: built before the app did that)
+    var light: String?
+}
+
+/// For a cloth that is larger than the dome: this scan was laid against another one.
+struct PieceLink: Codable, Equatable {
+    /// the way the cloth was moved after the scan before
+    enum Moved: String, Codable, CaseIterable, Identifiable {
+        case left, right, up, down
+        var id: String { rawValue }
+    }
+    /// folder name of the scan before this one
+    var scan: String
+    var moved: Moved = .left
+
+    /// The middle 80 % of a photo is used, and neighbours share about a third of that.
+    static let step = 0.56
+
+    /// Where this scan lies in the photo of the one before, in photo widths (y down). `ratio`: height / width.
+    func shift(ratio: Double) -> SIMD2<Double> {
+        switch moved {
+        case .left: return SIMD2(Self.step, 0)
+        case .right: return SIMD2(-Self.step, 0)
+        case .up: return SIMD2(0, Self.step * ratio)
+        case .down: return SIMD2(0, -Self.step * ratio)
+        }
+    }
 }
 
 struct ProjectMeta: Codable {
@@ -40,6 +67,14 @@ struct ProjectMeta: Codable {
     var pixelSizeMM: Double?
     /// photos imported from Files: the file name each photo had before import, by its name in the project
     var originalNames: [String: String]?
+    /// a scan of a plain white sheet, which shows how each LED lights the picture
+    var white: Bool?
+    /// this scan is the next piece of a cloth that is larger than the dome
+    var follows: PieceLink?
+    /// zoom and white balance to take over, so that this scan matches the one it belongs to
+    var like: CaptureSetup?
+    /// joined RTI: the names of its scans
+    var joined: [String]?
 }
 
 /// One capture session = one folder in Documents/Projects (visible in the Files app).
@@ -75,6 +110,17 @@ final class Project: Identifiable, Hashable {
 
     /// an RTI imported from a relight web-format zip or folder (no photos)
     var isImportedRTI: Bool { meta.source == "rti-import" }
+
+    /// an RTI made from several scans of one cloth
+    var isJoined: Bool { meta.source == "joined" }
+
+    /// an RTI without photos of its own
+    var isRTIOnly: Bool { isImportedRTI || isJoined }
+
+    var isWhiteSheet: Bool { meta.white == true }
+
+    /// folder name, which stays the same when the scan is renamed
+    var folder: String { url.lastPathComponent }
 
     /// first photo, or for an imported RTI its first plane (the constant term, which looks like the plain image)
     var thumbnailURL: URL? {
@@ -157,6 +203,13 @@ final class Project: Identifiable, Hashable {
         return true
     }
 
+    /// The photo of each LED (0-based), for scans with the dome.
+    var photosByLED: [Int: URL] {
+        var o: [Int: URL] = [:]
+        for f in meta.frames { if let led = meta.leds?[f] { o[led] = framesDir.appendingPathComponent(f) } }
+        return o
+    }
+
     func save() {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted]
@@ -222,6 +275,33 @@ final class ProjectStore {
     func delete(_ p: Project) {
         try? FileManager.default.removeItem(at: p.url)
         projects.removeAll { $0.url == p.url }
+    }
+
+    /// The newest scan of a white sheet that fits this scan: same zoom, and all the LEDs that this scan used.
+    func whiteSheet(for p: Project) -> Project? {
+        guard let mine = p.meta.setup, let leds = p.meta.leds else { return nil }
+        let need = Set(p.usableIndices.compactMap { leds[p.meta.frames[$0]] })
+        guard need.count > 0, p.usableIndices.allSatisfy({ leds[p.meta.frames[$0]] != nil }) else { return nil }
+        return projects.first { w in
+            guard w.isWhiteSheet, let s = w.meta.setup, s.sameScale(as: mine), let have = w.meta.leds?.values else { return false }
+            return need.isSubset(of: have)
+        }
+    }
+
+    /// All scans of the cloth that `p` is a piece of, the first one in front, with the scan that each was laid against.
+    func pieces(of p: Project) -> [(scan: Project, previous: Int?)] {
+        var first = p, seen: Set<String> = [p.folder]
+        while let l = first.meta.follows, !seen.contains(l.scan), let q = projects.first(where: { $0.folder == l.scan }) {
+            seen.insert(l.scan)
+            first = q
+        }
+        var out: [(scan: Project, previous: Int?)] = [(first, nil)], i = 0
+        while i < out.count {
+            let next = projects.filter { $0.meta.follows?.scan == out[i].scan.folder && !$0.meta.frames.isEmpty }.sorted { $0.meta.created < $1.meta.created }
+            for q in next where !out.contains(where: { $0.scan == q }) { out.append((q, i)) }
+            i += 1
+        }
+        return out
     }
 
     static func timestampName(_ prefix: String) -> String {

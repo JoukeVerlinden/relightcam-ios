@@ -99,6 +99,11 @@ struct CaptureView: View {
     /// the slider sets brightness or focus
     @State private var focusSlider = false
 
+    /// next piece of a larger cloth: a photo of the piece before, shown faintly where the cloth should go
+    @State private var ghost: UIImage?
+    @State private var ghostName = ""
+    @State private var ghostOn = true
+
     /// a run is going, or its start timer
     private var busy: Bool { running || countdown > 0 }
 
@@ -107,7 +112,8 @@ struct CaptureView: View {
             Color.black.ignoresSafeArea()
             switch camera.status {
             case .running, .idle:
-                CameraPreview(camera: camera, zoomEnabled: !busy && project.meta.frames.isEmpty).ignoresSafeArea()
+                CameraPreview(camera: camera, zoomEnabled: !busy && project.meta.frames.isEmpty && project.meta.like?.zoom == nil).ignoresSafeArea()
+                if let ghost, ghostOn, !running, project.meta.frames.isEmpty { faint(ghost) }
             case .denied:
                 message("Camera access is off", "Allow camera access for relightCam in Settings → Privacy & Security → Camera.")
             case .failed(let s):
@@ -135,6 +141,10 @@ struct CaptureView: View {
                         .padding(.bottom, 8)
                 } else if let m = domeMessage, !busy {
                     note(m)
+                } else if project.meta.frames.isEmpty && !busy && project.meta.follows != nil {
+                    pieceBar
+                } else if project.meta.frames.isEmpty && !busy && project.isWhiteSheet {
+                    note(whiteHint)
                 } else if project.meta.frames.isEmpty && !busy {
                     domeMode ? note(domeHint) : note(hintText)
                 }
@@ -148,8 +158,13 @@ struct CaptureView: View {
         .onChange(of: domeMode) { _, on in
             domeMessage = nil
             if on { dome.refresh(); dome.showPreview() } else { dome.allOff() }
-            camera.fixedWhiteBalance = on ? PalletStore.whiteBalance : nil
+            camera.fixedWhiteBalance = whiteBalance(on)
         }
+        .onChange(of: camera.status) { _, s in
+            // all pieces of a cloth, and the white sheet, need the same zoom
+            if s == .running, let z = project.meta.like?.zoom, abs(Double(camera.zoom) - z) > 0.005 { camera.setZoom(CGFloat(z)) }
+        }
+        .task { await loadGhost() }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             camera.framesDir = project.framesDir
@@ -162,7 +177,7 @@ struct CaptureView: View {
                     project.applyDomeLights(source: l.name) { dome.direction(forLED: $0) }
                 }
             }
-            camera.fixedWhiteBalance = domeMode ? PalletStore.whiteBalance : nil
+            camera.fixedWhiteBalance = whiteBalance(domeMode)
             camera.start()
             hudTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in camera.refreshExposureText() }
             onScreen = true
@@ -235,7 +250,7 @@ struct CaptureView: View {
                         .frame(minWidth: 44, minHeight: 40).padding(.horizontal, 6)
                         .background(Self.glass, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .disabled(busy || !project.meta.frames.isEmpty)
+                .disabled(busy || !project.meta.frames.isEmpty || project.meta.like?.zoom != nil)
             } else {
                 Color.clear.frame(width: 44, height: 1)
             }
@@ -255,6 +270,73 @@ struct CaptureView: View {
             ? "the object (no sphere needed: the light file gives the directions)" : "the object and the sphere"
         let lit = dome.previewOn ? " with LED \(dome.previewLED + 1) on" : ""
         return "Light dome: frame \(what)\(lit). Pinch to zoom, tap or use the ◎ slider to focus, then Lock. The red button counts down \(CaptureSettings.validStartDelay(startDelay)) s, then lights each LED in turn and takes one photo per LED."
+    }
+
+    private var whiteHint: String {
+        "White sheet: lay plain, matt white paper under the dome, as flat as the cloth, and focus on it. The sheet must fill the picture and look light grey, not glaring white (use the ☀ slider). Then press the red button."
+    }
+
+    private func whiteBalance(_ dome: Bool) -> [Double]? {
+        dome ? PalletStore.whiteBalance ?? project.meta.like?.whiteBalance : nil
+    }
+
+    // MARK: next piece of a larger cloth
+
+    private func loadGhost() async {
+        guard let link = project.meta.follows,
+              let before = Project.load(project.url.deletingLastPathComponent().appendingPathComponent(link.scan, isDirectory: true)) else { return }
+        ghostName = before.meta.name
+        // the photo under the LED that is on now looks most like the camera's picture
+        guard let url = before.photosByLED[dome.previewLED] ?? before.frameURLs.first else { return }
+        ghost = await Task.detached(priority: .userInitiated) { ImageUtils.load(url, maxPixel: 1400).map { UIImage(cgImage: $0) } }.value
+    }
+
+    /// The piece before, moved to where the cloth should lie now.
+    private func faint(_ image: UIImage) -> some View {
+        GeometryReader { g in
+            let fit = min(g.size.width / image.size.width, g.size.height / image.size.height)
+            let w = image.size.width * fit, h = image.size.height * fit
+            let s = project.meta.follows?.shift(ratio: Double(h / w)) ?? SIMD2(0, 0)
+            Image(uiImage: image).resizable().frame(width: w, height: h)
+                .overlay { Rectangle().strokeBorder(Color.white, lineWidth: 2) }
+                .opacity(0.5)
+                .position(x: g.size.width / 2 - CGFloat(s.x) * w, y: g.size.height / 2 - CGFloat(s.y) * w)
+        }
+        .clipped()
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var pieceBar: some View {
+        let moved = project.meta.follows?.moved ?? .left
+        return VStack(spacing: 10) {
+            Text("Next piece: slide the cloth \(moved.rawValue) until it covers the faint picture of “\(ghostName)”. Close is enough, the app does the rest. Keep the cloth flat.")
+                .font(.inter(.footnote)).multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                ForEach(PieceLink.Moved.allCases) { m in
+                    Button {
+                        project.meta.follows?.moved = m
+                        project.save()
+                    } label: { pieceIcon("arrow.\(m.rawValue)", on: m == moved) }
+                    .accessibilityLabel("The cloth moves \(m.rawValue)")
+                }
+                Spacer(minLength: 0)
+                Button { ghostOn.toggle() } label: { pieceIcon(ghostOn ? "eye" : "eye.slash", on: false) }
+                    .accessibilityLabel(ghostOn ? "Hide the faint picture" : "Show the faint picture")
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(12).background(Self.glass, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal).padding(.bottom, 8)
+    }
+
+    private func pieceIcon(_ name: String, on: Bool) -> some View {
+        Image(systemName: name).font(.system(size: 17, weight: .medium))
+            .frame(width: 44, height: 40)
+            .background(on ? Look.blue : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+            .overlay { if !on { RoundedRectangle(cornerRadius: 8).strokeBorder(Look.edge) } }
+            .contentShape(Rectangle())
     }
 
     private func note(_ text: String) -> some View {

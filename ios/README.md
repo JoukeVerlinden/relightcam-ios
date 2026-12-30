@@ -104,6 +104,25 @@ colour chart.
 
 Share RTI adds `calibration.csv` with the patches and their ΔE00.
 
+## Even light
+
+LEDs in a small dome light one side of the cloth more than the other. Every RTI is corrected for that
+(`Core/LightField.swift`), in one of two ways:
+
+- **With a white sheet.** On the page of a scan, *Scan a white sheet* takes the same photos of plain, matt white
+  paper. Scans with the same zoom use it by themselves.
+- **From the photos.** Without a sheet, a model of the dome (LEDs on a sphere, aimed at its middle, light that falls
+  off with the square of the distance) is fitted to the differences between the photos. When the model doesn't
+  explain them, the light is left as it is and the page of the scan says so.
+
+## Cloth larger than the dome
+
+On the page of a scan, *Scan the next piece* opens the camera with that scan shown faintly where the cloth should go.
+Slide the cloth until it roughly covers it: the pieces must share about a third of the picture. *Join* then makes one
+RTI (`Core/ScanJoin.swift`): it finds each edge near the expected place, places all scans together, bends each one a
+little where the cloth stretched, and joins the coefficients. Of a pattern that repeats, the repeat closest to the
+expected place is taken, so slide the cloth to within a third of a repeat. All pieces need the same zoom.
+
 ## Pipeline
 
 | Step | relight equivalent | File |
@@ -235,6 +254,9 @@ swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/pr/main.swift -o
 mkdir -p /tmp/dp && cp tools/domeplan_test.swift /tmp/dp/main.swift
 swiftc RelightCam/Core/DomePlan.swift RelightCam/Core/LightPositions.swift /tmp/dp/main.swift -o /tmp/dp/test && /tmp/dp/test
 
+mkdir -p /tmp/jn && cp tools/join_test.swift /tmp/jn/main.swift
+swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/jn/main.swift -o /tmp/jn/test && /tmp/jn/test RelightCam/Capture/DomeDefault.lp.txt /tmp/jn/out
+
 mkdir -p /tmp/dt && cp tools/dome_test.swift /tmp/dt/main.swift
 swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /tmp/dt/main.swift -o /tmp/dt/test && /tmp/dt/test
 
@@ -250,6 +272,8 @@ swiftc RelightCam/Core/LightPositions.swift RelightCam/Core/LightFileMatch.swift
 - `rti_import_test` exports a PTM and an HSH RTI with the app's Share RTI code and imports them again
   (every file byte for byte), plus zips from ditto/Finder and Info-ZIP, a folder, and refused files (RBF,
   no RTI, a missing plane, not a zip, a path leaving the folder).
+- `join_test` evens out the light of made-up dome photos and joins scans of a large motif, a repeating pattern and a
+  plain cloth that were moved, turned and stretched.
 - `dome_test` runs the light dome sequence (55 LEDs) against a virtual MIDI device: one photo per LED,
   on → photo → off, never two LEDs lit, all off at the end and after a cancel. It also reads the
   default .lp (60 LEDs) and checks .lp parsing (line ends, comments, errors) and importing a custom file.

@@ -415,29 +415,59 @@ enum PalletReader {
 struct ColorCorrector {
     private let m: [Float]
     private let decode: [Float]
+    private let tone: Float
     private static let steps = 4096
     private static let encode: [Float] = (0...steps).map { Float(ColorMath.encode(Double($0) / Double(steps))) }
 
-    init(_ fit: ColorFit) {
-        m = fit.matrix.flatMap { $0.map(Float.init) }
-        decode = PalletReader.decodeTable.map { Float(pow($0, fit.tone)) }
+    /// nil: the colours stay as they are (for evening out the light only)
+    init(_ fit: ColorFit?) {
+        m = fit?.matrix.flatMap { $0.map(Float.init) } ?? [1, 0, 0, 0, 1, 0, 0, 0, 1]
+        let t = fit?.tone ?? 1
+        tone = Float(t)
+        decode = PalletReader.decodeTable.map { Float(pow($0, t)) }
     }
 
-    /// `planes` holds all red values, then all green, then all blue
-    func apply(rgba: UnsafePointer<UInt8>, count: Int, planes: UnsafeMutablePointer<Float>) {
-        let chunk = 1 << 16
-        DispatchQueue.concurrentPerform(iterations: (count + chunk - 1) / chunk) { part in
+    /// `planes` holds all red values, then all green, then all blue. `gain`: factors for linear light on a grid of
+    /// `cols` × `rows` cells over the photo (see LightField). `linear`: leave the result as linear light.
+    func apply(rgba: UnsafePointer<UInt8>, width: Int, height: Int, planes: UnsafeMutablePointer<Float>,
+               gain: [Float]? = nil, cols: Int = 1, rows: Int = 1, linear: Bool = false) {
+        let count = width * height, chunk = 32
+        let grid = gain.map { g in tone == 1 ? g : g.map { powf($0, tone) } }
+        // for each column: the cell to the left of it, and how far it is towards the next one
+        let across: [(Int, Float)] = (0..<width).map { x in
+            let p = max(0, min(Float(cols - 1), (Float(x) + 0.5) / Float(width) * Float(cols) - 0.5))
+            let i = min(Int(p), max(0, cols - 2))
+            return (i, p - Float(i))
+        }
+        DispatchQueue.concurrentPerform(iterations: (height + chunk - 1) / chunk) { part in
+            var line = [Float](repeating: 1, count: cols + 1)
             m.withUnsafeBufferPointer { m in
                 decode.withUnsafeBufferPointer { dec in
                     Self.encode.withUnsafeBufferPointer { enc in
                         let top = Float(Self.steps)
-                        for i in (part * chunk)..<min(count, (part + 1) * chunk) {
-                            let r = dec[Int(rgba[i * 4])], g = dec[Int(rgba[i * 4 + 1])], b = dec[Int(rgba[i * 4 + 2])]
-                            for c in 0..<3 {
-                                let v = m[c * 3] * r + m[c * 3 + 1] * g + m[c * 3 + 2] * b
-                                let x = max(0, min(1, v)) * top
-                                let j = min(Int(x), Self.steps - 1)
-                                planes[c * count + i] = enc[j] + (enc[j + 1] - enc[j]) * (x - Float(j))
+                        for y in (part * chunk)..<min(height, (part + 1) * chunk) {
+                            if let grid {
+                                let p = max(0, min(Float(rows - 1), (Float(y) + 0.5) / Float(height) * Float(rows) - 0.5))
+                                let j = min(Int(p), max(0, rows - 2)), t = p - Float(j), k = min(j + 1, rows - 1)
+                                for c in 0..<cols { line[c] = grid[j * cols + c] * (1 - t) + grid[k * cols + c] * t }
+                                line[cols] = line[cols - 1]
+                            }
+                            for x in 0..<width {
+                                let i = y * width + x
+                                let r = dec[Int(rgba[i * 4])], g = dec[Int(rgba[i * 4 + 1])], b = dec[Int(rgba[i * 4 + 2])]
+                                var f: Float = 1
+                                if grid != nil { let (a, t) = across[x]; f = line[a] * (1 - t) + line[a + 1] * t }
+                                for c in 0..<3 {
+                                    let v = (m[c * 3] * r + m[c * 3 + 1] * g + m[c * 3 + 2] * b) * f
+                                    if linear { planes[c * count + i] = max(0, v); continue }
+                                    if v > 1, grid != nil {   // brighter than the photo could hold
+                                        planes[c * count + i] = 1.055 * powf(min(v, 16), 1 / 2.4) - 0.055
+                                        continue
+                                    }
+                                    let q = max(0, min(1, v)) * top
+                                    let j = min(Int(q), Self.steps - 1)
+                                    planes[c * count + i] = enc[j] + (enc[j + 1] - enc[j]) * (q - Float(j))
+                                }
                             }
                         }
                     }

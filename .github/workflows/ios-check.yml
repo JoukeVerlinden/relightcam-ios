@@ -42,6 +42,12 @@ jobs:
           mkdir -p /tmp/rc && cp tools/pipeline_test.swift /tmp/rc/main.swift
           swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/rc/main.swift -o /tmp/rc/test && /tmp/rc/test /tmp/rc/out
 
+      - name: Even light and joining scans
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/jn && cp tools/join_test.swift /tmp/jn/main.swift
+          swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/jn/main.swift -o /tmp/jn/test && /tmp/jn/test RelightCam/Capture/DomeDefault.lp.txt /tmp/jn/out
+
       - name: Photos and .lp file
         if: ${{ !cancelled() }}
         run: |
