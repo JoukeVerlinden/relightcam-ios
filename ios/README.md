@@ -231,7 +231,8 @@ The app looks like the assembly booklet of the dome and like the [web version](h
 white pages with a small blue line and a thin title, large thin step numbers, pale panels, the typeface Inter, and
 the dome from above with the same arms, joints and LED numbers as in the booklet (`Core/DomePlan.swift`). Screens
 where you judge colour (camera, viewers, marking) are pure grey. The parts are in `Views/Look.swift`.
-`tools/make_icon.py` draws the app icon from the same dome.
+The app icon keeps its own design, drawn by `tools/make_icon.swift`: the dome's LEDs from above, one of them
+raking a gold lampas motif.
 
 ## Tests
 
