@@ -124,6 +124,21 @@ struct Page<Content: View>: View {
     }
 }
 
+/// The clock stays black, because the app is light: unreadable on the grey screens. A pushed screen can't hide the
+/// status bar itself, so it is counted here and the root of the app hides it.
+@Observable final class GreyScreens {
+    static let shared = GreyScreens()
+    var open = 0
+}
+
+private struct NoClock: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .onAppear { GreyScreens.shared.open += 1 }
+            .onDisappear { GreyScreens.shared.open -= 1 }
+    }
+}
+
 extension View {
     /// Keeps the title for VoiceOver and the back button, but leaves the bar empty: the page itself shows it.
     func titleOnPage(_ title: String) -> some View {
@@ -139,8 +154,8 @@ extension View {
             .toolbarBackground(Look.page, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
-            .statusBarHidden() // the clock stays black, because the app is light: unreadable on grey
             .environment(\.colorScheme, .dark)
+            .modifier(NoClock())
     }
 
     /// The controls under a photo or over a cloth.

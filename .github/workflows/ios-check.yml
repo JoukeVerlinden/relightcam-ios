@@ -57,12 +57,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Start the simulator (it is ready by the time the app is built)
-        run: |
-          phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if d['name']=='iPhone 17'))")
-          echo "PHONE=$phone" >> "$GITHUB_ENV"
-          xcrun simctl boot "$phone"
-
       - name: Build the app for the simulator
         run: |
           set -o pipefail

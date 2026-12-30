@@ -212,9 +212,10 @@ struct ClothViewerView: View {
                         Button { model.settings.support = sup } label: {
                             VStack(spacing: 2) {
                                 Image(systemName: sup.symbol).font(.system(size: 17))
-                                Text(sup.title).font(.inter(.caption2, .medium))
+                                Text(sup.title).font(.inter(.caption2, .medium)).fixedSize()
                             }
-                            .frame(width: 62, height: 44)
+                            .padding(.horizontal, 7)
+                            .frame(minWidth: 62, minHeight: 44)
                             .foregroundStyle(model.settings.support == sup ? Color.white : Look.ink)
                             .background(model.settings.support == sup ? Look.blue : Color.clear, in: RoundedRectangle(cornerRadius: 8))
                             .overlay { if model.settings.support != sup { RoundedRectangle(cornerRadius: 8).strokeBorder(Look.edge) } }
