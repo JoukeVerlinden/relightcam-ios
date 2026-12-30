@@ -42,7 +42,9 @@ struct LightField {
         for y in 0..<h {
             for x in 0..<w {
                 let i = (y * w + x) * 4
-                out[(y / f) * cols + x / f] += 0.2126 * table[Int(px[i])] + 0.7152 * table[Int(px[i + 1])] + 0.0722 * table[Int(px[i + 2])]
+                let r: Float = table[Int(px[i])], g: Float = table[Int(px[i + 1])], b: Float = table[Int(px[i + 2])]
+                let v: Float = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                out[(y / f) * cols + x / f] += v
             }
         }
         return out.map { $0 / Float(f * f) }
@@ -146,23 +148,36 @@ struct LightField {
 
         static let low = [0.03, -0.25, -0.6, -0.6], high = [1.2, 0.55, 0.6, 0.6]
 
+        /// From the middle of the cloth to an LED in direction `d`: the LEDs are at distance 1 from the dome's centre.
+        private func distance(_ d: [Double]) -> Double {
+            let z = d[2]
+            let q: Double = 1 - height * height * (1 - z * z)
+            return height * z + max(0.05, q).squareRoot()
+        }
+
         /// Direction from photo position (px, py), y up, to an LED that is in direction `d` seen from the middle.
         func direction(_ d: [Double], _ px: Double, _ py: Double) -> [Double] {
-            let r = height * d[2] + max(0.05, 1 - height * height * (1 - d[2] * d[2])).squareRoot()
-            let v = [d[0] * r - (px - x) * scale, d[1] * r - (py - y) * scale, d[2] * r]
-            let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).squareRoot()
-            return v.map { $0 / l }
+            let r = distance(d)
+            let vx: Double = d[0] * r - (px - x) * scale
+            let vy: Double = d[1] * r - (py - y) * scale
+            let vz: Double = d[2] * r
+            let l: Double = (vx * vx + vy * vy + vz * vz).squareRoot()
+            return [vx / l, vy / l, vz / l]
         }
 
         /// Light on the cloth from an LED in direction `d` at photo position (px, py), y up.
         func light(_ d: [Double], _ px: Double, _ py: Double) -> Double {
-            let r = height * d[2] + max(0.05, 1 - height * height * (1 - d[2] * d[2])).squareRoot()
-            let lx = d[0] * r, ly = d[1] * r, lz = d[2] * r
-            let vx = lx - (px - x) * scale, vy = ly - (py - y) * scale
-            let q = vx * vx + vy * vy + lz * lz, dist = q.squareRoot()
+            let r = distance(d)
+            let lx: Double = d[0] * r, ly: Double = d[1] * r, lz: Double = d[2] * r
+            let vx: Double = lx - (px - x) * scale
+            let vy: Double = ly - (py - y) * scale
+            let q: Double = vx * vx + vy * vy + lz * lz
+            let dist: Double = q.squareRoot()
             // the LED looks at the centre of the dome, which is at distance 1 from it
-            let facing = max(0.02, (vx * lx + vy * ly + lz * (lz - height)) / dist)
-            return max(1e-6, lz / dist * facing / q)
+            let towards: Double = vx * lx + vy * ly + lz * (lz - height)
+            let facing: Double = max(0.02, towards / dist)
+            let e: Double = lz / dist * facing / q
+            return max(1e-6, e)
         }
     }
 
@@ -185,7 +200,16 @@ struct LightField {
     /// Centres of the cells: −1…1 along the long side, y up.
     private static func positions(_ c: Int, _ r: Int) -> [(Double, Double)] {
         let half = Double(max(c, r)) / 2
-        return (0..<(c * r)).map { ((Double($0 % c) + 0.5 - Double(c) / 2) / half, -(Double($0 / c) + 0.5 - Double(r) / 2) / half) }
+        let cx = Double(c) / 2 - 0.5, cy = Double(r) / 2 - 0.5
+        var out: [(Double, Double)] = []
+        for j in 0..<r {
+            let y: Double = (cy - Double(j)) / half
+            for i in 0..<c {
+                let x: Double = (Double(i) - cx) / half
+                out.append((x, y))
+            }
+        }
+        return out
     }
 
     /// `e[k]`: brightness of photo k in cells. Returns scale 0 when the light is even already.
@@ -245,7 +269,10 @@ struct LightField {
                 // a shiny thread, a sphere or a shadow must not steer the fit
                 if step % 4 == 3 {
                     let s = max(0.02, 1.5 * rms(r, w))
-                    for i in w.indices { w[i] = base[i] / (1 + (r[i] / s) * (r[i] / s)) }
+                    for i in w.indices {
+                        let u: Double = r[i] / s
+                        w[i] = base[i] / (1 + u * u)
+                    }
                     r = residual(q); cost = rms(r, w)
                 }
                 var jac: [[Double]] = []
@@ -255,7 +282,11 @@ struct LightField {
                 }
                 var a = [[Double]](repeating: [Double](repeating: 0, count: 4), count: 4), g = [Double](repeating: 0, count: 4)
                 for i in w.indices where w[i] > 0 {
-                    for x in 0..<4 { g[x] -= w[i] * jac[x][i] * r[i]; for y in 0...x { a[x][y] += w[i] * jac[x][i] * jac[y][i] } }
+                    for x in 0..<4 {
+                        let k: Double = w[i] * jac[x][i]
+                        g[x] -= k * r[i]
+                        for y in 0...x { a[x][y] += k * jac[y][i] }
+                    }
                 }
                 for x in 0..<4 { for y in 0..<x { a[y][x] = a[x][y] } }
                 var moved = false

@@ -286,7 +286,13 @@ struct ColorFit: Codable, Equatable {
             }
         }
         guard let inv = ColorMath.inverse(a) else { return nil }
-        return (0..<3).map { r in (0..<3).map { c in (0..<3).reduce(0) { $0 + b[r][$1] * inv[$1][c] } } }
+        var out = [[Double]](repeating: [0, 0, 0], count: 3)
+        for r in 0..<3 {
+            for c in 0..<3 {
+                for k in 0..<3 { out[r][c] += b[r][k] * inv[k][c] }
+            }
+        }
+        return out
     }
 }
 
@@ -435,7 +441,8 @@ struct ColorCorrector {
         let grid = gain.map { g in tone == 1 ? g : g.map { powf($0, tone) } }
         // for each column: the cell to the left of it, and how far it is towards the next one
         let across: [(Int, Float)] = (0..<width).map { x in
-            let p = max(0, min(Float(cols - 1), (Float(x) + 0.5) / Float(width) * Float(cols) - 0.5))
+            let at: Float = (Float(x) + 0.5) / Float(width) * Float(cols) - 0.5
+            let p: Float = max(0, min(Float(cols - 1), at))
             let i = min(Int(p), max(0, cols - 2))
             return (i, p - Float(i))
         }
@@ -447,18 +454,23 @@ struct ColorCorrector {
                         let top = Float(Self.steps)
                         for y in (part * chunk)..<min(height, (part + 1) * chunk) {
                             if let grid {
-                                let p = max(0, min(Float(rows - 1), (Float(y) + 0.5) / Float(height) * Float(rows) - 0.5))
+                                let at: Float = (Float(y) + 0.5) / Float(height) * Float(rows) - 0.5
+                                let p: Float = max(0, min(Float(rows - 1), at))
                                 let j = min(Int(p), max(0, rows - 2)), t = p - Float(j), k = min(j + 1, rows - 1)
-                                for c in 0..<cols { line[c] = grid[j * cols + c] * (1 - t) + grid[k * cols + c] * t }
+                                for c in 0..<cols { 
+                                    let up: Float = grid[j * cols + c], low: Float = grid[k * cols + c]
+                                    line[c] = up + (low - up) * t
+                                }
                                 line[cols] = line[cols - 1]
                             }
                             for x in 0..<width {
                                 let i = y * width + x
                                 let r = dec[Int(rgba[i * 4])], g = dec[Int(rgba[i * 4 + 1])], b = dec[Int(rgba[i * 4 + 2])]
                                 var f: Float = 1
-                                if grid != nil { let (a, t) = across[x]; f = line[a] * (1 - t) + line[a + 1] * t }
+                                if grid != nil { let (a, t) = across[x]; f = line[a] + (line[a + 1] - line[a]) * t }
                                 for c in 0..<3 {
-                                    let v = (m[c * 3] * r + m[c * 3 + 1] * g + m[c * 3 + 2] * b) * f
+                                    let mr: Float = m[c * 3] * r, mg: Float = m[c * 3 + 1] * g, mb: Float = m[c * 3 + 2] * b
+                                    let v: Float = (mr + mg + mb) * f
                                     if linear { planes[c * count + i] = max(0, v); continue }
                                     if v > 1, grid != nil {   // brighter than the photo could hold
                                         planes[c * count + i] = 1.055 * powf(min(v, 16), 1 / 2.4) - 0.055
@@ -466,7 +478,8 @@ struct ColorCorrector {
                                     }
                                     let q = max(0, min(1, v)) * top
                                     let j = min(Int(q), Self.steps - 1)
-                                    planes[c * count + i] = enc[j] + (enc[j + 1] - enc[j]) * (q - Float(j))
+                                    let e0: Float = enc[j], e1: Float = enc[j + 1]
+                                    planes[c * count + i] = e0 + (e1 - e0) * (q - Float(j))
                                 }
                             }
                         }

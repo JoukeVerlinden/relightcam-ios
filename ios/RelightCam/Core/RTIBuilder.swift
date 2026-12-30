@@ -77,9 +77,13 @@ enum RTIBuilder {
         let (W, H) = ImageUtils.fit(width: size.width, height: size.height, maxSide: maxSide)
         let fit = try fit(frames: frames, lights: lights, basis: basis, width: W, height: H,
                           computeNormals: computeNormals, colour: colour, light: light) { progress(0.85 * $0, $1) }
-        try write(width: W, height: H, basis: basis, lights: lights, pixelSizeMM: pixelSizeMM.flatMap { $0(W) },
+        let mm: Double? = pixelSizeMM?(W)
+        let area = 3 * W * H
+        // holds on to `fit`, and so to its memory, until everything is written
+        let plane: (Int) -> UnsafePointer<Float> = { k in UnsafePointer<Float>(fit.coef + k * area) }
+        try write(width: W, height: H, basis: basis, lights: lights, pixelSizeMM: mm,
                   output: output, jpegQuality: jpegQuality,
-                  plane: { UnsafePointer(fit.coef + $0 * 3 * W * H) },
+                  plane: plane,
                   normals: fit.normals.map { n in { UnsafePointer(n) } }) { progress(0.85 + 0.15 * $0, $1) }
         return RTIBuildResult(width: W, height: H, lightsUsed: frames.count, seconds: Date().timeIntervalSince(t0))
     }

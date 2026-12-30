@@ -139,7 +139,9 @@ func unevenness(_ l: LightField?) -> Double {
     var t = 0.0
     for (k, u) in sheet.enumerated() where k % 6 == 0 {
         let cols = l?.cols ?? 36, rows = l?.rows ?? 48
-        let e = LightField.brightness(of: u, cols: cols, rows: rows)!, v = zip(e, l?.gain[k] ?? [Float](repeating: 1, count: e.count)).map { Double($0 * $1) }
+        let e = LightField.brightness(of: u, cols: cols, rows: rows)!
+        let gain: [Float] = l?.gain[k] ?? [Float](repeating: 1, count: e.count)
+        let v: [Double] = e.indices.map { Double(e[$0] * gain[$0]) }
         let m = v.reduce(0, +) / Double(v.count)
         t += (v.reduce(0) { $0 + ($1 - m) * ($1 - m) } / Double(v.count)).squareRoot() / m / 10
     }
@@ -221,7 +223,12 @@ let ratio = (0..<columns).map { k -> Double in
     for y in 0..<result.height { for x in (k * cw)..<((k + 1) * cw) { a += ColorMath.decode(max(0, lum[y * result.width + x])); b += want[y * result.width + x] } }
     return a / b
 }
-let steps = zip(ratio, ratio.dropFirst()).map { abs($1 / $0 - 1) }.max()!, range = ratio.max()! / ratio.min()! - 1
+var steps = 0.0
+for k in 1..<ratio.count {
+    let s: Double = abs(ratio[k] / ratio[k - 1] - 1)
+    steps = max(steps, s)
+}
+let range: Double = ratio.max()! / ratio.min()! - 1
 check(steps < 0.04 && range < 0.12, "no visible border: largest step \(f(steps * 100, 1)) %, from side to side \(f(range * 100, 1)) %")
 
 // a third piece below the second: the cloth was moved up

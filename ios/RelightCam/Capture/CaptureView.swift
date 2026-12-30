@@ -296,11 +296,13 @@ struct CaptureView: View {
         GeometryReader { g in
             let fit = min(g.size.width / image.size.width, g.size.height / image.size.height)
             let w = image.size.width * fit, h = image.size.height * fit
-            let s = project.meta.follows?.shift(ratio: Double(h / w)) ?? SIMD2(0, 0)
+            let s: SIMD2<Double> = project.meta.follows?.shift(ratio: Double(h / w)) ?? SIMD2<Double>(0, 0)
+            let x: CGFloat = g.size.width / 2 - CGFloat(s.x) * w
+            let y: CGFloat = g.size.height / 2 - CGFloat(s.y) * w
             Image(uiImage: image).resizable().frame(width: w, height: h)
                 .overlay { Rectangle().strokeBorder(Color.white, lineWidth: 2) }
                 .opacity(0.5)
-                .position(x: g.size.width / 2 - CGFloat(s.x) * w, y: g.size.height / 2 - CGFloat(s.y) * w)
+                .position(x: x, y: y)
         }
         .clipped()
         .ignoresSafeArea()

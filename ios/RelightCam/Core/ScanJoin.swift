@@ -16,7 +16,10 @@ enum ScanJoin {
         func toScan(_ c: SIMD2<Double>) -> SIMD2<Double> { Self.turn(SIMD2(c.x - x, c.y - y), angle) }
         func toPicture(_ p: SIMD2<Double>) -> SIMD2<Double> { Self.turn(p, -angle) + SIMD2(x, y) }
         static func turn(_ p: SIMD2<Double>, _ a: Double) -> SIMD2<Double> {
-            SIMD2(cos(a) * p.x - sin(a) * p.y, sin(a) * p.x + cos(a) * p.y)
+            let c: Double = cos(a), s: Double = sin(a)
+            let x: Double = c * p.x - s * p.y
+            let y: Double = s * p.x + c * p.y
+            return SIMD2<Double>(x, y)
         }
         /// where `o` lies in the photo of this scan
         func relative(_ o: Pose) -> Pose {
@@ -94,7 +97,9 @@ enum ScanJoin {
         let half = Double(max(w, h)) / 2, dome = s.light?.dome
         var Q = [Float](repeating: 0, count: 3 * used.count * qc * qr)
         for q in 0..<(qc * qr) {
-            let x = (Double(q % qc * c + c / 2) - Double(w) / 2) / half, y = -(Double(q / qc * c + c / 2) - Double(h) / 2) / half
+            let px = Double(q % qc * c + c / 2), py = Double(q / qc * c + c / 2)
+            let x: Double = (px - Double(w) / 2) / half
+            let y: Double = (Double(h) / 2 - py) / half
             // the light correction already made up for how steeply the light falls here
             let l = used.map { i -> [Double] in
                 guard let dome else { return s.lights[i] }
@@ -126,8 +131,11 @@ enum ScanJoin {
                             for y in 0..<h {
                                 for x in 0..<w {
                                     let j = y * w + x, q = ((y / c * qc + x / c) * used.count + u) * 3
-                                    let v: Float = 0.299 * planes[j] + 0.587 * planes[n + j] + 0.114 * planes[2 * n + j]
-                                    o[j] += Q[q] * v; o[n + j] += Q[q + 1] * v; o[2 * n + j] += Q[q + 2] * v
+                                    let r: Float = planes[j], g: Float = planes[n + j], b: Float = planes[2 * n + j]
+                                    let v: Float = 0.299 * r + 0.587 * g + 0.114 * b
+                                    o[j] += Q[q] * v
+                                    o[n + j] += Q[q + 1] * v
+                                    o[2 * n + j] += Q[q + 2] * v
                                 }
                             }
                         }
@@ -142,8 +150,9 @@ enum ScanJoin {
         // How light or dark the cloth itself is. The plain average won't do: the light comes from the other side when the
         // same strip lies at the other edge of the photo, and the threads then seem to have moved.
         for i in 0..<n {
-            let x = slope[i], y = slope[n + i], z = slope[2 * n + i]
-            grey[i] = log(max(1e-3, (x * x + y * y + z * z).squareRoot()))
+            let x: Float = slope[i], y: Float = slope[n + i], z: Float = slope[2 * n + i]
+            let l: Float = (x * x + y * y + z * z).squareRoot()
+            grey[i] = logf(max(1e-3, l))
         }
         let slow = blur(grey, w, h, radius: max(2, w / 48))
         let level = (0..<3).map { ch -> [Float] in
@@ -235,14 +244,13 @@ enum ScanJoin {
             var T = [Float](repeating: .nan, count: sw * sw)
             for y in -S...S {
                 for x in -S...S {
-                    let px = ca * Float(x) - sa * Float(y), py = sa * Float(x) + ca * Float(y)
+                    let fx = Float(x), fy = Float(y)
+                    let px: Float = ca * fx - sa * fy, py: Float = sa * fx + ca * fy
                     if abs(px) > Float(ux) || abs(py) > Float(uy) { continue }
-                    let gx = px + Float(cx) - 0.5, gy = py + Float(cy) - 0.5
+                    let gx: Float = px + Float(cx) - 0.5, gy: Float = py + Float(cy) - 0.5
                     let ix = max(0, min(w - 2, Int(gx))), iy = max(0, min(h - 2, Int(gy)))
-                    let tx = gx - Float(ix), ty = gy - Float(iy)
-                    let top = B[iy * w + ix] * (1 - tx) + B[iy * w + ix + 1] * tx
-                    let low = B[(iy + 1) * w + ix] * (1 - tx) + B[(iy + 1) * w + ix + 1] * tx
-                    T[(y + S) * sw + x + S] = top * (1 - ty) + low * ty
+                    T[(y + S) * sw + x + S] = between(B[iy * w + ix], B[iy * w + ix + 1], B[(iy + 1) * w + ix], B[(iy + 1) * w + ix + 1],
+                                                      gx - Float(ix), gy - Float(iy))
                 }
             }
             var best = (-1.0, -1.0, near)
@@ -267,11 +275,14 @@ enum ScanJoin {
                             y += 2
                         }
                         if Double(n) < 0.45 * share { continue }
-                        let va = s11 - s1 * s1 / n, vb = s22 - s2 * s2 / n
+                        let va: Float = s11 - s1 * s1 / n, vb: Float = s22 - s2 * s2 / n
                         if va <= 1e-9 || vb <= 1e-9 { continue }
-                        let score = Double((s12 - s1 * s2 / n) / (va * vb).squareRoot())
-                        let off = (Double((dx - nx) * (dx - nx) + (dy - ny) * (dy - ny))) / Double(R * R)
-                        if score - 0.06 * off > best.0 { best = (score - 0.06 * off, score, Pose(angle: angle, x: (Double(dx) + 0.5) / W, y: (Double(dy) + 0.5) / W)) }
+                        let common: Float = s12 - s1 * s2 / n
+                        let score = Double(common / (va * vb).squareRoot())
+                        let ox = dx - nx, oy = dy - ny
+                        let off = Double(ox * ox + oy * oy) / Double(R * R)
+                        let worth: Double = score - 0.06 * off
+                        if worth > best.0 { best = (worth, score, Pose(angle: angle, x: (Double(dx) + 0.5) / W, y: (Double(dy) + 0.5) / W)) }
                     }
                 }
             } }
@@ -279,6 +290,14 @@ enum ScanJoin {
         }
         guard let top = found.max(by: { $0.0 < $1.0 }), top.1 > -1 else { return nil }
         return (top.2, top.1)
+    }
+
+    /// Value between four pixels: `a` `b` above, `c` `d` below.
+    @inline(__always)
+    private static func between(_ a: Float, _ b: Float, _ c: Float, _ d: Float, _ tx: Float, _ ty: Float) -> Float {
+        let top: Float = a + (b - a) * tx
+        let low: Float = c + (d - c) * tx
+        return top + (low - top) * ty
     }
 
     /// Looks up small squares of a in b, near where `pose` puts them.
@@ -323,13 +342,12 @@ enum ScanJoin {
         b.detail.withUnsafeBufferPointer { B in
             for y in -reach...reach {
                 for x in -reach...reach {
-                    let gx: Float = qx + ca * Float(x) - sa * Float(y)
-                    let gy: Float = qy + sa * Float(x) + ca * Float(y)
+                    let fx = Float(x), fy = Float(y)
+                    let gx: Float = qx + ca * fx - sa * fy
+                    let gy: Float = qy + sa * fx + ca * fy
                     let ix = max(0, min(w - 2, Int(gx))), iy = max(0, min(h - 2, Int(gy)))
-                    let tx = gx - Float(ix), ty = gy - Float(iy), i = iy * w + ix
-                    let top: Float = B[i] * (1 - tx) + B[i + 1] * tx
-                    let low: Float = B[i + w] * (1 - tx) + B[i + w + 1] * tx
-                    patch[(y + reach) * span + x + reach] = top * (1 - ty) + low * ty
+                    let i = iy * w + ix
+                    patch[(y + reach) * span + x + reach] = between(B[i], B[i + 1], B[i + w], B[i + w + 1], gx - Float(ix), gy - Float(iy))
                 }
             }
         }
@@ -381,8 +399,9 @@ enum ScanJoin {
         var s = 0.0, c = 0.0
         for (p, q) in zip(a, b) {
             let u = p - ma, v = q - mb
-            c += u.x * v.x + u.y * v.y
-            s += u.x * v.y - u.y * v.x
+            let dot: Double = u.x * v.x + u.y * v.y, cross: Double = u.x * v.y - u.y * v.x
+            c += dot
+            s += cross
         }
         let angle = atan2(s, c), t = ma - Pose.turn(mb, -angle)
         return Pose(angle: angle, x: t.x, y: t.y)
@@ -407,15 +426,20 @@ enum ScanJoin {
                     if m.a > 0 { let i = 3 * (m.a - 1); row += [(i, da), (i + 1, SIMD2(1, 0)), (i + 2, SIMD2(0, 1))] }
                     if m.b > 0 { let i = 3 * (m.b - 1); row += [(i, SIMD2(0, 0) - db), (i + 1, SIMD2(-1, 0)), (i + 2, SIMD2(0, -1))] }
                     for (i, u) in row {
-                        g[i] -= u.x * e.x + u.y * e.y
-                        for (j, v) in row { a[i][j] += u.x * v.x + u.y * v.y }
+                        let ue: Double = u.x * e.x + u.y * e.y
+                        g[i] -= ue
+                        for (j, v) in row {
+                            let uv: Double = u.x * v.x + u.y * v.y
+                            a[i][j] += uv
+                        }
                     }
                 }
             }
             for i in 0..<n { a[i][i] += 1e-9 }
             guard let inv = LinAlg.invert(a) else { break }
             for i in 0..<n {
-                let d = (0..<n).reduce(0) { $0 + inv[i][$1] * g[$1] }
+                var d = 0.0
+                for j in 0..<n { d += inv[i][j] * g[j] }
                 switch i % 3 {
                 case 0: pose[i / 3 + 1].angle += d
                 case 1: pose[i / 3 + 1].x += d
@@ -428,7 +452,10 @@ enum ScanJoin {
 
     /// change of rot(−angle) · p with the angle
     private static func turnBy(_ p: SIMD2<Double>, _ a: Double) -> SIMD2<Double> {
-        SIMD2(-sin(a) * p.x + cos(a) * p.y, -cos(a) * p.x - sin(a) * p.y)
+        let c: Double = cos(a), s: Double = sin(a)
+        let x: Double = c * p.y - s * p.x
+        let y: Double = 0 - c * p.x - s * p.y
+        return SIMD2<Double>(x, y)
     }
 
     /// Matches every scan with the one it was laid against, and with any other scan that it turns out to touch.
@@ -448,7 +475,8 @@ enum ScanJoin {
         for i in scans.indices {
             for j in scans.indices where j > i && !matches.contains(where: { $0.a == i && $0.b == j || $0.a == j && $0.b == i }) {
                 let near = poses[i].relative(poses[j])
-                let share = max(0, used - near.x.magnitude) * max(0, used * ratio - near.y.magnitude) / (used * used * ratio)
+                let sx: Double = max(0, used - abs(near.x)), sy: Double = max(0, used * ratio - abs(near.y))
+                let share: Double = sx * sy / (used * used * ratio)
                 if share > 0.08, let m = match(maps[i], maps[j], index: (i, j), near: near, used: used, reach: 0.05, turn: 1.5 * .pi / 180) { matches.append(m) }
             }
         }
@@ -469,11 +497,16 @@ enum ScanJoin {
             let s = 2 * 0.05 * 0.05
             for y in 0..<Self.rows {
                 for x in 0..<Self.cols {
-                    let p = SIMD2(Double(x) / Double(Self.cols - 1) - 0.5, (Double(y) / Double(Self.rows - 1) - 0.5) * height)
-                    var t = SIMD2(0.0, 0.0), w = 0.6
+                    let px: Double = Double(x) / Double(Self.cols - 1) - 0.5
+                    let py: Double = Double(y) / Double(Self.rows - 1) - 0.5
+                    let p = SIMD2<Double>(px, py * height)
+                    var t = SIMD2<Double>(0, 0), w = 0.6
                     for (q, m) in zip(at, move) {
-                        let e = p - q, k = exp(-(e.x * e.x + e.y * e.y) / s)
-                        t += k * m; w += k
+                        let e: SIMD2<Double> = p - q
+                        let far: Double = e.x * e.x + e.y * e.y
+                        let k: Double = exp(-far / s)
+                        t += m * k
+                        w += k
                     }
                     d[y * Self.cols + x] = t / w
                 }
@@ -481,12 +514,16 @@ enum ScanJoin {
         }
 
         func callAsFunction(_ p: SIMD2<Double>) -> SIMD2<Double> {
-            let fx = max(0, min(Double(Self.cols - 1), (p.x + 0.5) * Double(Self.cols - 1)))
-            let fy = max(0, min(Double(Self.rows - 1), (p.y / height + 0.5) * Double(Self.rows - 1)))
+            let mx = Double(Self.cols - 1), my = Double(Self.rows - 1)
+            let fx: Double = max(0, min(mx, (p.x + 0.5) * mx))
+            let fy: Double = max(0, min(my, (p.y / height + 0.5) * my))
             let i = min(Int(fx), Self.cols - 2), j = min(Int(fy), Self.rows - 2), tx = fx - Double(i), ty = fy - Double(j)
             let k = j * Self.cols + i
-            let top = d[k] * (1 - tx) + d[k + 1] * tx, low = d[k + Self.cols] * (1 - tx) + d[k + Self.cols + 1] * tx
-            return top * (1 - ty) + low * ty
+            let a: SIMD2<Double> = d[k], b: SIMD2<Double> = d[k + 1]
+            let c: SIMD2<Double> = d[k + Self.cols], e: SIMD2<Double> = d[k + Self.cols + 1]
+            let top: SIMD2<Double> = a + (b - a) * tx
+            let low: SIMD2<Double> = c + (e - c) * tx
+            return top + (low - top) * ty
         }
     }
 
@@ -508,7 +545,9 @@ enum ScanJoin {
     static func levels(_ maps: [Map], _ matches: [Match]) -> [[Float]] {
         let n = maps.count
         func value(_ m: Map, _ p: SIMD2<Double>, _ c: Int) -> Double {
-            let x = Int((p.x + 0.5) * Double(m.width)) / Map.cell, y = Int(p.y * Double(m.width) + Double(m.height) / 2) / Map.cell
+            let w = Double(m.width)
+            let x = Int((p.x + 0.5) * w) / Map.cell
+            let y = Int(p.y * w + Double(m.height) / 2) / Map.cell
             return Double(m.level[c][max(0, min(m.rows - 1, y)) * m.cols + max(0, min(m.cols - 1, x))])
         }
         var out = [[Float]](repeating: [1, 1, 1], count: n)
@@ -517,13 +556,20 @@ enum ScanJoin {
             // logarithms; their average stays 0
             var a = [[Double]](repeating: [Double](repeating: 1e-3, count: n), count: n), g = [Double](repeating: 0, count: n)
             for m in matches {
-                let r = zip(m.pa, m.pb).map { log(max(1e-3, value(maps[m.a], $0, c)) / max(1e-3, value(maps[m.b], $1, c))) }.sorted()
+                let r = zip(m.pa, m.pb).map { p, q -> Double in
+                    let u = max(1e-3, value(maps[m.a], p, c)), v = max(1e-3, value(maps[m.b], q, c))
+                    return log(u / v)
+                }.sorted()
                 let d = r[r.count / 2]
                 a[m.a][m.a] += 1; a[m.b][m.b] += 1; a[m.a][m.b] -= 1; a[m.b][m.a] -= 1
                 g[m.a] -= d; g[m.b] += d
             }
             guard let inv = LinAlg.invert(a) else { continue }
-            for i in 0..<n { out[i][c] = Float(min(2, max(0.5, exp((0..<n).reduce(0) { $0 + inv[i][$1] * g[$1] })))) }
+            for i in 0..<n {
+                var v = 0.0
+                for j in 0..<n { v += inv[i][j] * g[j] }
+                out[i][c] = Float(min(2, max(0.5, exp(v))))
+            }
         }
         return out
     }
@@ -540,18 +586,30 @@ enum ScanJoin {
         var y: Double
     }
 
+    private static func cornersOf(_ p: Pose, _ hx: Double, _ hy: Double) -> [SIMD2<Double>] {
+        let c: [SIMD2<Double>] = [SIMD2(-hx, -hy), SIMD2(hx, -hy), SIMD2(-hx, hy), SIMD2(hx, hy)]
+        return c.map { p.toPicture($0) }
+    }
+
+    private static func bounds(_ c: [SIMD2<Double>]) -> (Double, Double, Double, Double) {
+        let x: [Double] = c.map { $0.x }, y: [Double] = c.map { $0.y }
+        return (x.min()!, x.max()!, y.min()!, y.max()!)
+    }
+
     /// The picture that holds all scans: cut to the largest rectangle without empty corners, unless that would throw
     /// away too much (scans in an L, for example).
     static func layout(_ poses: [Pose], ratio: Double, used: Double, pieceWidth: Int, maxPixels: Int, maxSide: Int) -> Layout {
         let hx = used / 2, hy = used * ratio / 2
-        let corners = poses.flatMap { p in [(-hx, -hy), (hx, -hy), (-hx, hy), (hx, hy)].map { p.toPicture(SIMD2($0.0, $0.1)) } }
-        var x0 = corners.map(\.x).min()!, x1 = corners.map(\.x).max()!, y0 = corners.map(\.y).min()!, y1 = corners.map(\.y).max()!
+        let corners: [SIMD2<Double>] = poses.flatMap { cornersOf($0, hx, hy) }
+        var (x0, x1, y0, y1) = bounds(corners)
         let n = 160.0, step = max(x1 - x0, y1 - y0) / n
         let c = max(1, Int((x1 - x0) / step)), r = max(1, Int((y1 - y0) / step))
         var filled = 0, best = (area: 0, x: 0, y: 0, w: c, h: r), up = [Int](repeating: 0, count: c)
         for y in 0..<r {
             for x in 0..<c {
-                let p = SIMD2(x0 + (Double(x) + 0.5) * step, y0 + (Double(y) + 0.5) * step)
+                let px: Double = x0 + (Double(x) + 0.5) * step
+                let py: Double = y0 + (Double(y) + 0.5) * step
+                let p = SIMD2<Double>(px, py)
                 let on = poses.contains { let q = $0.toScan(p); return q.x.magnitude < hx - 0.6 * step && q.y.magnitude < hy - 0.6 * step }
                 up[x] = on ? up[x] + 1 : 0
                 if on { filled += 1 }
@@ -571,7 +629,9 @@ enum ScanJoin {
             (x1, y1) = (x0 + Double(best.w) * step, y0 + Double(best.h) * step)
         }
         let W = x1 - x0, H = y1 - y0
-        let scale = min(Double(pieceWidth), Double(maxSide) / max(W, H), (Double(maxPixels) / (W * H)).squareRoot())
+        let bySide: Double = Double(maxSide) / max(W, H)
+        let byArea: Double = (Double(maxPixels) / (W * H)).squareRoot()
+        let scale: Double = min(Double(pieceWidth), min(bySide, byArea))
         return Layout(scale: scale, width: max(1, Int(W * scale)), height: max(1, Int(H * scale)), x: x0, y: y0)
     }
 
@@ -668,7 +728,12 @@ enum ScanJoin {
 
     /// Light directions (x right, y up) as seen in the joined picture, for a scan that was turned.
     static func turned(_ lights: [[Double]], _ a: Double) -> [[Double]] {
-        lights.map { [cos(a) * $0[0] - sin(a) * $0[1], sin(a) * $0[0] + cos(a) * $0[1], $0[2]] }
+        let c: Double = cos(a), s: Double = sin(a)
+        return lights.map { l -> [Double] in
+            let x: Double = c * l[0] - s * l[1]
+            let y: Double = s * l[0] + c * l[1]
+            return [x, y, l[2]]
+        }
     }
 
     /// For the part of the picture that a scan covers: where each pixel is in the scan, and how far from its edge.
@@ -678,22 +743,26 @@ enum ScanJoin {
 
         init(pose: Pose, bend: Bend, layout L: Layout, used: Double, ratio: Double, w: Int, h: Int) {
             let hx = used / 2, hy = used * ratio / 2, W = Double(w)
-            let c = [(-hx, -hy), (hx, -hy), (-hx, hy), (hx, hy)].map { pose.toPicture(SIMD2($0.0, $0.1)) }
-            let a = max(0, Int((c.map(\.x).min()! - L.x) * L.scale) - 2), b = min(L.width, Int((c.map(\.x).max()! - L.x) * L.scale) + 3)
-            let d = max(0, Int((c.map(\.y).min()! - L.y) * L.scale) - 2), e = min(L.height, Int((c.map(\.y).max()! - L.y) * L.scale) + 3)
+            let (x0, x1, y0, y1) = ScanJoin.bounds(ScanJoin.cornersOf(pose, hx, hy))
+            let a = max(0, Int((x0 - L.x) * L.scale) - 2), b = min(L.width, Int((x1 - L.x) * L.scale) + 3)
+            let d = max(0, Int((y0 - L.y) * L.scale) - 2), e = min(L.height, Int((y1 - L.y) * L.scale) + 3)
             let cols = max(0, b - a), rows = max(0, e - d)
-            x0 = a; y0 = d; canvas = L.width
+            self.x0 = a; self.y0 = d; canvas = L.width
             self.cols = cols; self.rows = rows
             let n = max(1, cols * rows)
             let sx = UnsafeMutablePointer<Float>.allocate(capacity: n), sy = UnsafeMutablePointer<Float>.allocate(capacity: n), edge = UnsafeMutablePointer<Float>.allocate(capacity: n)
             self.sx = sx; self.sy = sy; self.edge = edge
             DispatchQueue.concurrentPerform(iterations: rows) { j in
+                let ay: Double = L.y + (Double(d + j) + 0.5) / L.scale
                 for i in 0..<cols {
-                    let at = SIMD2(L.x + (Double(a + i) + 0.5) / L.scale, L.y + (Double(d + j) + 0.5) / L.scale)
-                    let p0 = pose.toScan(at), p = p0 - Pose.turn(bend(p0), pose.angle), k = j * cols + i
+                    let ax: Double = L.x + (Double(a + i) + 0.5) / L.scale
+                    let p0: SIMD2<Double> = pose.toScan(SIMD2<Double>(ax, ay))
+                    let p: SIMD2<Double> = p0 - Pose.turn(bend(p0), pose.angle)
+                    let k = j * cols + i
+                    let inside: Double = min(hx - abs(p.x), hy - abs(p.y))
                     sx[k] = Float(p.x * W + W / 2 - 0.5)
                     sy[k] = Float(p.y * W + Double(h) / 2 - 0.5)
-                    edge[k] = Float(max(0, min(hx - p.x.magnitude, hy - p.y.magnitude)) * W)
+                    edge[k] = Float(max(0, inside) * W)
                 }
             }
         }
@@ -721,7 +790,9 @@ enum ScanJoin {
             var s: Float = 0
             for j in 0..<4 {
                 let row = p + max(0, min(h - 1, iy - 1 + j)) * w
-                s += v[j] * (u[0] * row[xs[0]] + u[1] * row[xs[1]] + u[2] * row[xs[2]] + u[3] * row[xs[3]])
+                let left: Float = u[0] * row[xs[0]] + u[1] * row[xs[1]]
+                let right: Float = u[2] * row[xs[2]] + u[3] * row[xs[3]]
+                s += v[j] * (left + right)
             }
             put(c, s)
         }
@@ -730,6 +801,10 @@ enum ScanJoin {
     @inline(__always)
     private static func cubic(_ t: Float) -> SIMD4<Float> {
         let t2 = t * t, t3 = t2 * t
-        return SIMD4(-0.5 * t + t2 - 0.5 * t3, 1 - 2.5 * t2 + 1.5 * t3, 0.5 * t + 2 * t2 - 1.5 * t3, -0.5 * t2 + 0.5 * t3)
+        let a: Float = t2 - 0.5 * (t + t3)
+        let b: Float = 1 - 2.5 * t2 + 1.5 * t3
+        let c: Float = 0.5 * t + 2 * t2 - 1.5 * t3
+        let d: Float = 0.5 * (t3 - t2)
+        return SIMD4<Float>(a, b, c, d)
     }
 }
