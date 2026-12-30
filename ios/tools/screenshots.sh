@@ -54,13 +54,15 @@ shot 05-photos 3 -open-project "Dome scan" -open-photos
 shot 06-pallet 8 -open-project "Pallet scan" -open-pallet
 shot 07-sphere 45 -open-project "Cloth scan" -open-sphere
 shot 08-capture 4 -open-project "Dome scan" -open-capture
-shot 09-dome 4 -open-project "Dome scan" -open-capture -open-dome
+shot 09-settings 4 -open-project "Dome scan" -open-capture -open-settings
+shot 09b-timer 4 -open-project "Dome scan" -open-capture -show-countdown
 shot 10-viewer 5 -open-project "Pallet scan" -open-viewer
 shot 11-cloth 8 -open-project "Cloth scan" -open-cloth
 shot 12-cutout 6 -open-project "Cloth scan" -open-cloth -cloth-open-mask
 shot 13-settings 6 -open-project "Cloth scan" -open-cloth -cloth-open-settings
 shot 14-help 6 -open-help
 shot 15-credits 8 -open-help -open-credits
+shot 16-manual 4 -open-project "Dome scan" -open-capture -open-settings -manual
 
 # a crash leaves a report on the Mac
 for r in ~/Library/Logs/DiagnosticReports/*elight*; do

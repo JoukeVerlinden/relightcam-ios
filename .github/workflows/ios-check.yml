@@ -42,6 +42,12 @@ jobs:
           mkdir -p /tmp/rc && cp tools/pipeline_test.swift /tmp/rc/main.swift
           swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/rc/main.swift -o /tmp/rc/test && /tmp/rc/test /tmp/rc/out
 
+      - name: Photos and .lp file
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/lm && cp tools/lp_match_test.swift /tmp/lm/main.swift
+          swiftc RelightCam/Core/LightPositions.swift RelightCam/Core/LightFileMatch.swift /tmp/lm/main.swift -o /tmp/lm/test && /tmp/lm/test
+
       - name: Dome sequence over MIDI
         if: ${{ !cancelled() }}
         run: |

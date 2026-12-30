@@ -52,6 +52,8 @@ dome.selectedOutput = dome.outputs.first { $0.name == "Fake dome" }?.id
 
 let count = 55
 dome.ledCount = count
+dome.settleMS = 0
+check(dome.settleMS == DomeMIDI.minSettleMS && DomeMIDI.minSettleMS == 20, "light time of 0 ms becomes the minimum, 20 ms")
 dome.settleMS = 40
 
 Task { @MainActor in

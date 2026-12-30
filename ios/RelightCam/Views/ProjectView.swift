@@ -31,6 +31,8 @@ struct ProjectView: View {
     @State private var showSphere = false
     @State private var showPallet = false
     @State private var showCloth = false
+    @State private var importingLights = false
+    @State private var lightsNote: String?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -71,6 +73,12 @@ struct ProjectView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(errorText ?? "") }
         .sheet(item: $share) { ShareSheet(url: $0.url) }
+        .fileImporter(isPresented: $importingLights, allowedContentTypes: [.item]) { result in
+            switch result {
+            case .success(let url): loadLightFile(url)
+            case .failure(let e): errorText = e.localizedDescription
+            }
+        }
         .fullScreenCover(isPresented: $showCapture) { CaptureView(project: project) }
         .navigationDestination(isPresented: $showPhotos) { FramesView(project: project) }
         .navigationDestination(isPresented: $showViewer) { ViewerView(project: project) }
@@ -133,11 +141,11 @@ struct ProjectView: View {
         Step(number: 1, title: "Light directions", stage: project.lightsAreCurrent ? .done : .now) {
             if project.lightsAreCurrent {
                 let all = project.meta.frames.count, n = project.usableIndices.count
-                let from = project.meta.lightsFrom.map { "The directions come from the light dome: \($0). No sphere needed." }
+                let from = project.meta.lightsFrom.map { "The directions come from \($0). No sphere needed." }
                     ?? "The directions were found on the sphere. Good coverage is dots all around, at several heights."
                 Text((n == all ? "All \(all) photos can be used. " : "\(n) of \(all) photos can be used. ") + from).hint()
             } else {
-                Text("For each photo, relightCam needs to know where its light was: from the light dome, or from the reflection on a shiny sphere.").hint()
+                Text("For each photo, relightCam needs to know where its light was: from the light dome's .lp file, or from the reflection on a shiny sphere.").hint()
             }
             Button { showSphere = true } label: {
                 Label(project.meta.lightsFrom != nil ? "Use the sphere instead"
@@ -146,6 +154,18 @@ struct ProjectView: View {
             }
             .buttonStyle(BoxButton(main: !project.lightsAreCurrent))
             .disabled(project.meta.frames.isEmpty)
+            Menu {
+                Button { importingLights = true } label: { Label("From an .lp file…", systemImage: "doc.badge.plus") }
+                Button { applyLights(Self.uaDomeLights, text: nil) } label: {
+                    Label(DomeMIDI.defaultLightsName, systemImage: "light.recessed")
+                }
+                .disabled(Self.uaDomeLights == nil)
+            } label: {
+                Label(project.meta.lightsFrom != nil ? "Use another .lp file" : "Use a dome's .lp file", systemImage: "light.recessed")
+                    .modifier(BoxLook())
+            }
+            .disabled(project.meta.frames.isEmpty)
+            if let lightsNote { Text(lightsNote).hint() }
         }
     }
 
@@ -202,6 +222,41 @@ struct ProjectView: View {
             .buttonStyle(.row)
             if exporting { ProgressView() }
             Text("Projects are also in the Files app under On My iPhone › relightCam › Projects.").hint()
+        }
+    }
+
+    /// The bundled UAntwerpen dome (the same file the dome capture uses by default).
+    static let uaDomeLights: LightPositions? = {
+        guard let url = Bundle.main.url(forResource: "DomeDefault.lp", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        return try? LightPositions.parse(text, name: DomeMIDI.defaultLightsName)
+    }()
+
+    private func loadLightFile(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+                throw LightPositions.ParseError.empty
+            }
+            applyLights(try LightPositions.parse(text, name: url.lastPathComponent), text: text)
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func applyLights(_ lights: LightPositions?, text: String?) {
+        guard let lights else { return }
+        do {
+            let r = try project.applyLightFile(lights, text: text)
+            let n = project.meta.frames.count
+            let how = r.method == .names ? "matched by file name" : "line 1 is photo 1, and so on"
+            lightsNote = r.matched == n
+                ? "All \(n) photos got a light direction (\(how))."
+                : "\(r.matched) of \(n) photos got a light direction (\(how)). The others are left out of the RTI."
+        } catch {
+            errorText = error.localizedDescription
         }
     }
 

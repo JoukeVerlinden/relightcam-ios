@@ -25,8 +25,8 @@ CC 123 still ends dark. It never lights two LEDs at once.
 For each LED *n* from 0 to *count* − 1:
 
 1. Note On *n*.
-2. Keep it lit for the light time (default 200 ms; settable in steps of 10 ms up to 100 ms, then 50 ms up
-   to 2 s). Even at 0–30 ms the photo stays correct, because step 3 still waits for a fully lit frame.
+2. Keep it lit for the light time (default 200 ms, minimum 20 ms, tested on the UAntwerpen dome; settable in
+   steps of 10 ms up to 100 ms, then 50 ms up to 2 s). Step 3 still waits for a fully lit frame.
 3. Wait for a camera frame whose exposure started after step 2 (frame timestamp ≥ now + exposure
    time), so the whole frame is lit by LED *n*. At most one photo is still being written at that
    point, so the camera never runs out of buffers.
@@ -72,12 +72,13 @@ phone or the numbering differs from the drawings. Then run once and watch that t
 
 ## In the app
 
-1. Capture screen › interval menu (bottom left) › **Dome**.
-2. Connect the dome's Arduino with a USB cable; it appears in the dome row by itself. Tap the row to check
-   the light positions, the number of LEDs (default 24), brightness and the light time before each photo.
-3. The framing LED stays on while you frame: pinch to zoom, tap to focus (or switch the slider to focus
-   with the ◎ button and set it by hand, e.g. while zoomed in), then **Lock**.
-4. Press the red button. The run shows "LED *n* of *count*"; the red square stops it.
+1. Capture screen › settings button left of the red button › Mode › **UA dome** (the default). The same screen sets the
+   start timer (5, 10, 15 or 20 s of countdown before the first photo, e.g. to lay a cloth over the dome).
+2. Connect the dome's Arduino with a USB cable; it is found by itself, and the red dot on the settings
+   button goes away. The settings also hold the light positions, the number of LEDs (default 60), brightness and the light time before each photo.
+3. The framing LED stays on while you frame, and the app locks focus and exposure with it after the start timer: pinch to zoom, tap to focus (or switch the slider to focus
+   with the ◎ button and set it by hand, e.g. while zoomed in), then **Lock** if you want to keep exactly those values.
+4. Press the red button. After the start timer the run shows "LED *n* of *count*"; the red square stops it.
 
 ## Arduino Nano ESP32 + 60 WS2812B LEDs
 
@@ -102,7 +103,7 @@ The sketch lights one LED at a time, so the phone can power the dome. Don't ligh
 [`../dome/relightcam_dome/relightcam_dome.ino`](../dome/relightcam_dome/relightcam_dome.ino) drives a
 WS2812B-style RGBW strip (GRBW order) on pin 6, lights only the white channel, and logs every LED change
 to its USB serial port at 115200 baud. Wired to the iPhone it appears as a USB MIDI device; the board
-shows up in the app's dome row as soon as it is plugged in. An iPhone with
+shows up in the app's capture settings as soon as it is plugged in. An iPhone with
 Lightning needs the Lightning to USB 3 Camera Adapter.
 
 Out of the box the UNO R4 can be a USB keyboard but not a USB MIDI device: its core builds TinyUSB with

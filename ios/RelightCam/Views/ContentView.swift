@@ -52,7 +52,7 @@ struct ContentView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
                         Button { showPhotoPicker = true } label: { Label("Import from Photos", systemImage: "photo.on.rectangle") }
-                        Button { showFileImporter = true } label: { Label("Import from Files", systemImage: "folder") }
+                        Button { showFileImporter = true } label: { Label("Import from Files (photos, with or without .lp)", systemImage: "folder") }
                         Button { showRTIImporter = true } label: { Label("Import an RTI (relight .zip or folder)", systemImage: "cube.transparent") }
                         Button { Task { await makeDemo(.tablet) } } label: { Label("Demo capture: embossed tablet", systemImage: "wand.and.stars") }
                         Button { Task { await makeDemo(.textile) } } label: { Label("Demo capture: silk textile", systemImage: "wand.and.stars.inverse") }
@@ -74,7 +74,7 @@ struct ContentView: View {
             guard !items.isEmpty else { return }
             Task { await importPhotos(items); photoItems = [] }
         }
-        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.image, .item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { await importFiles(urls) } }
         }
         .sheet(isPresented: $showHelp) { HelpView() }
@@ -131,23 +131,46 @@ struct ContentView: View {
         finishImport(p, names: names)
     }
 
+    /// Photos from Files, optionally with a relight .lp (a dome's light positions): the photos then get their
+    /// light directions straight away, so no sphere is needed (see LightFileMatch).
     private func importFiles(_ urls: [URL]) async {
+        let lpURL = urls.first { $0.pathExtension.lowercased() == "lp" }
+        let images = urls.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) ?? false }
+        guard !images.isEmpty else {
+            errorText = "Choose the photos too, not only the .lp file. Or open a project and load the .lp there."
+            return
+        }
         guard let p = try? store.create(name: ProjectStore.timestampName("Import"), source: "files") else { return }
-        busy = "Importing \(urls.count) files…"
-        let sorted = urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        busy = "Importing \(images.count) files…"
+        let sorted = images.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         let dir = p.framesDir
-        let names: [String] = await Task.detached {
-            var names: [String] = []
+        let copied: [(String, String)] = await Task.detached {
+            var copied: [(String, String)] = []
             for (i, u) in sorted.enumerated() {
                 let ok = u.startAccessingSecurityScopedResource()
                 defer { if ok { u.stopAccessingSecurityScopedResource() } }
                 let name = String(format: "frame_%03d.%@", i, u.pathExtension.isEmpty ? "jpg" : u.pathExtension.lowercased())
-                if (try? FileManager.default.copyItem(at: u, to: dir.appendingPathComponent(name))) != nil { names.append(name) }
+                if (try? FileManager.default.copyItem(at: u, to: dir.appendingPathComponent(name))) != nil {
+                    copied.append((name, u.lastPathComponent))
+                }
             }
-            return names
+            return copied
         }.value
+        p.meta.originalNames = Dictionary(copied, uniquingKeysWith: { a, _ in a })
         busy = nil
-        finishImport(p, names: names)
+        finishImport(p, names: copied.map { $0.0 })
+        guard let lpURL, !p.meta.frames.isEmpty else { return }
+        let scoped = lpURL.startAccessingSecurityScopedResource()
+        defer { if scoped { lpURL.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: lpURL)
+            guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+                throw LightPositions.ParseError.empty
+            }
+            try p.applyLightFile(try LightPositions.parse(text, name: lpURL.lastPathComponent), text: text)
+        } catch {
+            errorText = "The photos were imported, but the .lp file couldn't be used: \(error.localizedDescription) You can load another .lp in the project."
+        }
     }
 
     /// An RTI in relight's web format (relightCam's own "Share RTI" zip, or relight-cli PTM/HSH output).
@@ -280,7 +303,7 @@ struct HelpView: View {
                         Text("Frame the object and the sphere (pinch to zoom), tap to focus or set it with the slider's ◎ mode, set the brightness with the light on, then tap Lock.")
                     }
                     Step(number: 2, title: "Start the photos", stage: .now) {
-                        Text("Choose an interval (2 s is a good start) and press the red button. After a 3-second countdown the app takes a photo at every click.")
+                        Text("Tap the settings button left of the red button, choose Manual and a time between photos (2 s is a good start). Press the red button: after the start timer the app takes a photo at every click.")
                     }
                     Step(number: 3, title: "Move the light", stage: .now) {
                         Text("Between clicks, move the light to a new spot. Keep it at the same distance (roughly 3–4× the object size). Go all the way around at several heights, from low raking light (about 15°) to high (about 75°). 30–60 photos is plenty.")
@@ -288,7 +311,7 @@ struct HelpView: View {
                     part("Light dome (optional)") {
                         LightPlan(directions: DomePlan.lights, highlight: 0)
                             .frame(width: 200, height: 200).frame(maxWidth: .infinity)
-                        Text("With a light dome, choose Dome in the capture screen's interval menu. Connect the dome's Arduino with a USB cable, frame with the framing LED on, tap Lock, then press the red button: relightCam lights each LED in turn and takes one photo per LED. The dome's light positions (a relight .lp file, the UAntwerpen 60-LED textile dome by default) give every photo its light direction, so no sphere is needed.")
+                        Text("The capture screen is set to the UA dome. Connect the dome's Arduino with a USB cable, frame with the framing LED on and press the red button. The start timer gives you 5 to 20 seconds to lay a cloth over the dome. Then relightCam lights each LED in turn and takes one photo per LED. The dome's light positions (a relight .lp file, the UAntwerpen 60-LED textile dome by default) give every photo its light direction, so no sphere is needed.")
                     }
                     part("Calibration pallet (optional)") {
                         Text("The pallet gives the RTI its real size and corrected colours. Push it into the dome and scan it once. In the project, tap Mark the pallet, put L and R on the two checkered corners (50 mm apart) and tap Read pallet.")
