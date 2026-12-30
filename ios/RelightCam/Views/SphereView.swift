@@ -26,21 +26,21 @@ struct SphereView: View {
                 let o = CGPoint(x: (G.width - F.width * s) / 2 + pan.width, y: (G.height - F.height * s) / 2 + pan.height)
                 let c = CGPoint(x: o.x + circle.cx * s, y: o.y + circle.cy * s)
                 ZStack {
-                    Color.black
+                    Look.page
                     if let composite {
                         Image(uiImage: composite).resizable().interpolation(.medium)
                             .frame(width: F.width * s, height: F.height * s)
                             .position(x: o.x + F.width * s / 2, y: o.y + F.height * s / 2)
                     } else {
-                        ProgressView(value: compositeProgress) { Text("Combining photos…") }
-                            .tint(.white).foregroundStyle(.white).padding(40)
+                        ProgressView(value: compositeProgress) { Text("Combining photos…").font(.inter(.footnote)) }
+                            .foregroundStyle(Look.ink).padding(40)
                     }
                     if let hs = project.meta.highlights, hs.count == project.meta.frames.count, project.meta.sphere == circle {
                         let ex = Set(project.meta.excluded)
                         ForEach(hs.indices, id: \.self) { i in
                             if hs[i].valid {
-                                Circle().stroke(ex.contains(i) ? Color.gray : Color.green, lineWidth: 1.5)
-                                    .frame(width: 9, height: 9)
+                                Circle().stroke(ex.contains(i) ? Color.gray : Look.ray, lineWidth: 2)
+                                    .frame(width: 9, height: 9).overPhoto()
                                     .position(x: o.x + hs[i].x * s, y: o.y + hs[i].y * s)
                                     .allowsHitTesting(false)
                             }
@@ -48,11 +48,11 @@ struct SphereView: View {
                     }
                     if composite != nil {
                         // search area used by the detector
-                        Circle().stroke(Color.yellow.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        Circle().stroke(Color.white.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [4, 4])).overPhoto()
                             .frame(width: 2 * circle.r * sin(LightDetector.maxAngle) * s, height: 2 * circle.r * sin(LightDetector.maxAngle) * s)
                             .position(c).allowsHitTesting(false)
-                        Circle().stroke(Color.yellow, lineWidth: 2)
-                            .background(Circle().fill(Color.yellow.opacity(0.06)))
+                        Circle().stroke(Color.white, lineWidth: 2).overPhoto()
+                            .background(Circle().fill(Color.white.opacity(0.08)))
                             .frame(width: 2 * circle.r * s, height: 2 * circle.r * s)
                             .contentShape(Circle())
                             .position(c)
@@ -61,8 +61,9 @@ struct SphereView: View {
                                 circle.cx = circleStart!.cx + v.translation.width / s
                                 circle.cy = circleStart!.cy + v.translation.height / s
                             }.onEnded { _ in circleStart = nil })
-                        Circle().fill(Color.yellow).frame(width: 26, height: 26)
-                            .overlay(Image(systemName: "arrow.left.and.right").font(.caption2.bold()).foregroundStyle(.black))
+                        Circle().fill(Look.blue).frame(width: 28, height: 28)
+                            .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                            .overlay(Image(systemName: "arrow.left.and.right").font(.caption2.bold()).foregroundStyle(.white))
                             .position(x: c.x + circle.r * s, y: c.y)
                             .gesture(DragGesture(coordinateSpace: .named("canvas")).onChanged { v in
                                 let d = hypot(v.location.x - c.x, v.location.y - c.y)
@@ -79,8 +80,9 @@ struct SphereView: View {
             .clipped()
             panel
         }
-        .navigationTitle("Sphere & lights")
+        .navigationTitle("Sphere and lights")
         .navigationBarTitleDisplayMode(.inline)
+        .greyRoom()
         .task { await prepare() }
         .onDisappear { project.save() }
     }
@@ -105,40 +107,39 @@ struct SphereView: View {
     private var panel: some View {
         VStack(spacing: 10) {
             if detecting {
-                ProgressView(value: detectProgress) { Text("Finding highlights…").font(.footnote) }
+                ProgressView(value: detectProgress) { Text("Finding highlights…").font(.inter(.footnote)) }
             } else if let hs = project.meta.highlights, hs.count == project.meta.frames.count, project.meta.sphere == circle {
                 HStack(spacing: 12) {
-                    LightPlot(project: project).frame(width: 90, height: 90)
+                    LightPlan(directions: project.lightDirections, grey: Set(project.meta.excluded)).frame(width: 96, height: 96)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(project.usableIndices.count) of \(hs.count) photos have a usable highlight").font(.subheadline.bold())
-                        Text("Green rings mark highlights. If any sit off the sphere's reflection, refine the circle and detect again, or exclude photos in the Photos list.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text("\(project.usableIndices.count) of \(hs.count) photos have a usable highlight").font(.inter(.subheadline, .semibold)).foregroundStyle(Look.ink)
+                        Text("Blue rings mark highlights. If any sit off the sphere's reflection, refine the circle and detect again, or leave photos out under Photos.").hint()
                     }
                 }
             } else {
-                Text("Drag the yellow circle onto the shiny sphere and drag the handle to match its edge. Pinch to zoom in for precision.")
-                    .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Drag the circle onto the shiny sphere and drag the handle to match its edge. Pinch to zoom in for precision.").hint()
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack {
-                Text("Sphere diameter").font(.footnote)
+                Text("Sphere diameter").font(.inter(.footnote)).foregroundStyle(Look.ink)
                 TextField("mm", value: $project.meta.sphereDiameterMM, format: .number.precision(.fractionLength(0...1)))
                     .keyboardType(.decimalPad).textFieldStyle(.roundedBorder).frame(width: 80)
                     .onSubmit { project.save() }
-                Text("mm").font(.footnote).foregroundStyle(.secondary)
+                Text("mm").font(.inter(.footnote)).foregroundStyle(Look.dim)
                 Spacer()
-                Text("gives real size for the 3D viewer").font(.caption2).foregroundStyle(.secondary)
+                Text("gives real size for the 3D viewer").font(.inter(.caption2)).foregroundStyle(Look.dim)
             }
             HStack {
                 Button { zoomToSphere() } label: { Label("Zoom to sphere", systemImage: "scope") }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.box)
                 Spacer()
                 Button { Task { await detect() } } label: { Label("Detect lights", systemImage: "light.max") }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.boxMain)
                     .disabled(composite == nil || detecting || circle.r < 4)
             }
         }
         .padding()
-        .background(.bar)
+        .background(Look.panel)
     }
 
     private func zoomToSphere() {
@@ -192,28 +193,5 @@ struct SphereView: View {
         project.meta.excluded = []
         project.save()
         detecting = false
-    }
-}
-
-/// Top view of all detected light directions (rings at 30° and 60° elevation).
-struct LightPlot: View {
-    let project: Project
-    var body: some View {
-        Canvas { ctx, size in
-            let r = min(size.width, size.height) / 2 - 3
-            let c = CGPoint(x: size.width / 2, y: size.height / 2)
-            for f in [1.0, cos(Double.pi / 6), cos(Double.pi / 3)] {
-                let rr = r * f
-                ctx.stroke(Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr, width: 2 * rr, height: 2 * rr)),
-                           with: .color(.secondary.opacity(f == 1 ? 0.8 : 0.35)), lineWidth: 1)
-            }
-            guard let hs = project.meta.highlights else { return }
-            let ex = Set(project.meta.excluded)
-            for (i, h) in hs.enumerated() where h.valid {
-                let p = CGPoint(x: c.x + h.dir[0] * r, y: c.y - h.dir[1] * r)
-                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)),
-                         with: .color(ex.contains(i) ? .gray : .orange))
-            }
-        }
     }
 }

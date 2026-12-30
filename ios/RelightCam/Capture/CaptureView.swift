@@ -35,7 +35,7 @@ struct CameraPreview: UIViewRepresentable {
             camera.focus(at: view.previewLayer.captureDevicePointConverted(fromLayerPoint: p))
             // show where it focuses
             let box = UIView(frame: CGRect(x: p.x - 36, y: p.y - 36, width: 72, height: 72))
-            box.layer.borderColor = UIColor.systemYellow.cgColor
+            box.layer.borderColor = UIColor.white.cgColor
             box.layer.borderWidth = 1.5
             box.isUserInteractionEnabled = false
             box.transform = CGAffineTransform(scaleX: 1.4, y: 1.4)
@@ -82,32 +82,38 @@ struct CaptureView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var camera = CameraController()
-    @State private var interval: Double = 2
+    @AppStorage(CaptureSettings.intervalKey) private var interval = CaptureSettings.defaultInterval
+    @AppStorage(CaptureSettings.startDelayKey) private var startDelay = CaptureSettings.defaultStartDelay
     @State private var running = false
     @State private var countdown = 0
     @State private var timer: Timer?
     @State private var hudTimer: Timer?
     @State private var flash = false
     @State private var dome = DomeMIDI.shared
-    @AppStorage("dome.mode") private var domeMode = false
+    @AppStorage(CaptureSettings.domeModeKey) private var domeMode = CaptureSettings.defaultDomeMode
     @State private var domeTask: Task<Void, Never>?
     @State private var domeLED: Int?
     @State private var domeMessage: String?
-    @State private var showDomeSettings = false
+    @State private var showSettings = false
     @State private var onScreen = false
     /// the slider sets brightness or focus
     @State private var focusSlider = false
 
-    private let intervals: [(String, Double)] = [("Manual", 0), ("1 s", 1), ("2 s", 2), ("3 s", 3), ("5 s", 5)]
-    /// interval picker tag for the light dome
-    private let domeTag: Double = -1
+    /// next piece of a larger cloth: a photo of the piece before, shown faintly where the cloth should go
+    @State private var ghost: UIImage?
+    @State private var ghostName = ""
+    @State private var ghostOn = true
+
+    /// a run is going, or its start timer
+    private var busy: Bool { running || countdown > 0 }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             switch camera.status {
             case .running, .idle:
-                CameraPreview(camera: camera, zoomEnabled: !running && project.meta.frames.isEmpty).ignoresSafeArea()
+                CameraPreview(camera: camera, zoomEnabled: !busy && project.meta.frames.isEmpty && project.meta.like?.zoom == nil).ignoresSafeArea()
+                if let ghost, ghostOn, !running, project.meta.frames.isEmpty { faint(ghost) }
             case .denied:
                 message("Camera access is off", "Allow camera access for relightCam in Settings → Privacy & Security → Camera.")
             case .failed(let s):
@@ -115,42 +121,63 @@ struct CaptureView: View {
             }
             if flash { Color.white.opacity(0.35).ignoresSafeArea().allowsHitTesting(false) }
             if countdown > 0 {
-                Text("\(countdown)").font(.system(size: 120, weight: .bold, design: .rounded)).foregroundStyle(.white)
-                    .shadow(radius: 8)
+                VStack(spacing: 4) {
+                    Text("\(countdown)").font(.inter(size: 150, .thin)).monospacedDigit()
+                        .contentTransition(.numericText(countsDown: true))
+                    Text("Press the red button to cancel").font(.inter(.subheadline, .medium))
+                        .padding(.horizontal, 14).padding(.vertical, 8).background(Self.glass, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .foregroundStyle(.white).shadow(radius: 8)
+                .animation(.default, value: countdown)
+                .accessibilityElement(children: .combine)
             }
             VStack(spacing: 0) {
                 topBar
                 Spacer()
                 if let n = domeLED {
                     Text("LED \(n + 1) of \(dome.ledCount)")
-                        .font(.headline.monospacedDigit()).foregroundStyle(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 8).background(.ultraThinMaterial, in: Capsule())
+                        .font(.inter(.headline, .semibold)).monospacedDigit().foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 8).background(Self.glass, in: RoundedRectangle(cornerRadius: 8))
                         .padding(.bottom, 8)
-                } else if let m = domeMessage {
+                } else if let m = domeMessage, !busy {
                     note(m)
-                } else if project.meta.frames.isEmpty && !running {
+                } else if project.meta.frames.isEmpty && !busy && project.meta.follows != nil {
+                    pieceBar
+                } else if project.meta.frames.isEmpty && !busy && project.isWhiteSheet {
+                    note(whiteHint)
+                } else if project.meta.frames.isEmpty && !busy {
                     domeMode ? note(domeHint) : note(hintText)
                 }
                 controls
             }
         }
         .statusBarHidden()
-        .sheet(isPresented: $showDomeSettings) { DomeSettingsView(dome: dome) }
+        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, .dark)
+        .sheet(isPresented: $showSettings) { CaptureSettingsView(dome: dome) }
         .onChange(of: domeMode) { _, on in
             domeMessage = nil
             if on { dome.refresh(); dome.showPreview() } else { dome.allOff() }
+            camera.fixedWhiteBalance = whiteBalance(on)
         }
+        .onChange(of: camera.status) { _, s in
+            // all pieces of a cloth, and the white sheet, need the same zoom
+            if s == .running, let z = project.meta.like?.zoom, abs(Double(camera.zoom) - z) > 0.005 { camera.setZoom(CGFloat(z)) }
+        }
+        .task { await loadGhost() }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             camera.framesDir = project.framesDir
             camera.nextIndex = project.nextFrameIndex()
             camera.onSaved = { name, w, h in
                 project.appendFrame(name, width: w, height: h)
+                if project.meta.setup == nil { project.meta.setup = camera.setup(width: w, height: h); project.save() }
                 // light dome: the photo gets its LED's direction from the dome's light file
                 if project.meta.leds?[name] != nil, let l = dome.lights, dome.useLights {
                     project.applyDomeLights(source: l.name) { dome.direction(forLED: $0) }
                 }
             }
+            camera.fixedWhiteBalance = whiteBalance(domeMode)
             camera.start()
             hudTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in camera.refreshExposureText() }
             onScreen = true
@@ -175,6 +202,10 @@ struct CaptureView: View {
                     }
                 }
             }
+            // test hooks -open-settings, -manual (hand-held light) and -show-countdown (how the start timer looks)
+            if args.contains("-manual") { domeMode = false } else if args.contains("-open-settings") { domeMode = true }
+            if args.contains("-open-settings") { showSettings = true }
+            if args.contains("-show-countdown") { countdown = 5 }
             // test hook -dome-autostart: start a dome run after the camera has settled
             if args.contains("-dome-autostart") {
                 domeMode = true
@@ -199,15 +230,15 @@ struct CaptureView: View {
                 onFinish()
                 dismiss()
             } label: {
-                Text("Done").bold().padding(.horizontal, 14).padding(.vertical, 8).background(.ultraThinMaterial, in: Capsule())
+                Text("Done").font(.inter(.subheadline, .medium)).padding(.horizontal, 14).frame(minHeight: 40).background(Look.blue, in: RoundedRectangle(cornerRadius: 8))
             }
             Spacer()
             VStack(spacing: 2) {
-                Text("\(project.meta.frames.count) photos").font(.headline.monospacedDigit())
-                Text([camera.resolutionText, camera.exposureText].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                Text("\(project.meta.frames.count) photos").font(.inter(.body, .semibold)).monospacedDigit()
+                Text([camera.resolutionText, camera.exposureText].filter { !$0.isEmpty }.joined(separator: ", "))
+                    .font(.inter(.caption2)).monospacedDigit().foregroundStyle(Look.dim)
             }
-            .padding(.horizontal, 12).padding(.vertical, 6).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 12).padding(.vertical, 6).background(Self.glass, in: RoundedRectangle(cornerRadius: 8))
             Spacer()
             if !camera.availableLenses.isEmpty {
                 Menu {
@@ -215,11 +246,11 @@ struct CaptureView: View {
                         Button(CameraController.zoomLabel(camera.base(l))) { camera.setZoom(camera.base(l), snap: true) }
                     }
                 } label: {
-                    Text(CameraController.zoomLabel(camera.zoom)).bold().monospacedDigit()
-                        .frame(minWidth: 44).padding(.vertical, 8).padding(.horizontal, 6)
-                        .background(.ultraThinMaterial, in: Capsule())
+                    Text(CameraController.zoomLabel(camera.zoom)).font(.inter(.subheadline, .medium)).monospacedDigit()
+                        .frame(minWidth: 44, minHeight: 40).padding(.horizontal, 6)
+                        .background(Self.glass, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .disabled(running || !project.meta.frames.isEmpty)
+                .disabled(busy || !project.meta.frames.isEmpty || project.meta.like?.zoom != nil)
             } else {
                 Color.clear.frame(width: 44, height: 1)
             }
@@ -229,79 +260,149 @@ struct CaptureView: View {
         .padding(.top, 8)
     }
 
-    private let hintText = "Tripod · dark room · glossy black sphere in view.\nPinch to zoom, tap to focus (or set focus with the ◎ slider), lock, then move a hand-held light around the object between shots: low and high, all directions, same distance."
+    private static let glass = Color.black.opacity(0.62)
+
+    private let hintText = "Hand-held light: use a tripod and a dark room, with a glossy black sphere in view.\nPinch to zoom, tap to focus (or set focus with the ◎ slider), lock, then move a hand-held light around the object between shots: low and high, all directions, same distance."
 
     private var domeHint: String {
-        guard dome.hasOutput else { return "Light dome: not connected yet. Connect the dome to the iPhone with a USB cable." }
+        guard dome.hasOutput else { return "The light dome isn't connected yet. Connect it to the iPhone with a USB cable.\nNo dome? Choose Manual in the settings, left of the red button." }
         let what = dome.useLights && dome.lights != nil
             ? "the object (no sphere needed: the light file gives the directions)" : "the object and the sphere"
         let lit = dome.previewOn ? " with LED \(dome.previewLED + 1) on" : ""
-        return "Light dome: frame \(what)\(lit). Pinch to zoom, tap or use the ◎ slider to focus, then Lock. The red button lights each LED in turn and takes one photo per LED."
+        return "Light dome: frame \(what)\(lit). Pinch to zoom, tap or use the ◎ slider to focus, then Lock. The red button counts down \(CaptureSettings.validStartDelay(startDelay)) s, then lights each LED in turn and takes one photo per LED."
+    }
+
+    private var whiteHint: String {
+        "White sheet: lay plain, matt white paper under the dome, as flat as the cloth, and focus on it. The sheet must fill the picture and look light grey, not glaring white (use the ☀ slider). Then press the red button."
+    }
+
+    private func whiteBalance(_ dome: Bool) -> [Double]? {
+        dome ? PalletStore.whiteBalance ?? project.meta.like?.whiteBalance : nil
+    }
+
+    // MARK: next piece of a larger cloth
+
+    private func loadGhost() async {
+        guard let link = project.meta.follows,
+              let before = Project.load(project.url.deletingLastPathComponent().appendingPathComponent(link.scan, isDirectory: true)) else { return }
+        ghostName = before.meta.name
+        // the photo under the LED that is on now looks most like the camera's picture
+        guard let url = before.photosByLED[dome.previewLED] ?? before.frameURLs.first else { return }
+        ghost = await Task.detached(priority: .userInitiated) { ImageUtils.load(url, maxPixel: 1400).map { UIImage(cgImage: $0) } }.value
+    }
+
+    /// The piece before, moved to where the cloth should lie now.
+    private func faint(_ image: UIImage) -> some View {
+        GeometryReader { g in
+            let fit = min(g.size.width / image.size.width, g.size.height / image.size.height)
+            let w = image.size.width * fit, h = image.size.height * fit
+            let s: SIMD2<Double> = project.meta.follows?.shift(ratio: Double(h / w)) ?? SIMD2<Double>(0, 0)
+            let x: CGFloat = g.size.width / 2 - CGFloat(s.x) * w
+            let y: CGFloat = g.size.height / 2 - CGFloat(s.y) * w
+            Image(uiImage: image).resizable().frame(width: w, height: h)
+                .overlay { Rectangle().strokeBorder(Color.white, lineWidth: 2) }
+                .opacity(0.5)
+                .position(x: x, y: y)
+        }
+        .clipped()
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var pieceBar: some View {
+        let moved = project.meta.follows?.moved ?? .left
+        return VStack(spacing: 10) {
+            Text("Next piece: slide the cloth \(moved.rawValue) until it covers the faint picture of “\(ghostName)”. Close is enough, the app does the rest. Keep the cloth flat.")
+                .font(.inter(.footnote)).multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                ForEach(PieceLink.Moved.allCases) { m in
+                    Button {
+                        project.meta.follows?.moved = m
+                        project.save()
+                    } label: { pieceIcon("arrow.\(m.rawValue)", on: m == moved) }
+                    .accessibilityLabel("The cloth moves \(m.rawValue)")
+                }
+                Spacer(minLength: 0)
+                Button { ghostOn.toggle() } label: { pieceIcon(ghostOn ? "eye" : "eye.slash", on: false) }
+                    .accessibilityLabel(ghostOn ? "Hide the faint picture" : "Show the faint picture")
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(12).background(Self.glass, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal).padding(.bottom, 8)
+    }
+
+    private func pieceIcon(_ name: String, on: Bool) -> some View {
+        Image(systemName: name).font(.system(size: 17, weight: .medium))
+            .frame(width: 44, height: 40)
+            .background(on ? Look.blue : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+            .overlay { if !on { RoundedRectangle(cornerRadius: 8).strokeBorder(Look.edge) } }
+            .contentShape(Rectangle())
     }
 
     private func note(_ text: String) -> some View {
         Text(text)
-            .font(.footnote).multilineTextAlignment(.center).foregroundStyle(.white)
-            .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .font(.inter(.footnote)).multilineTextAlignment(.center).foregroundStyle(.white)
+            .padding(12).background(Self.glass, in: RoundedRectangle(cornerRadius: 8))
             .padding(.horizontal).padding(.bottom, 8)
     }
 
-    private var domeRow: some View {
-        Button { showDomeSettings = true } label: {
-            HStack(spacing: 8) {
-                Image(systemName: dome.hasOutput ? "light.recessed.fill" : "light.recessed")
-                Text(dome.hasOutput ? "\(dome.ledCount) LEDs · \(dome.outputSummary)" : "Light dome: not connected")
-                    .font(.subheadline).lineLimit(1)
-                Spacer()
-                Image(systemName: "gearshape")
-            }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(Color.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+    /// Everything about the capture is behind this button: the dome or a hand-held light, the times, the LEDs.
+    /// The red dot says that the dome isn't connected.
+    private var settingsButton: some View {
+        Button { showSettings = true } label: {
+            Image(systemName: "gearshape").font(.system(size: 23, weight: .light))
+                .frame(width: 56, height: 56)
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Look.edge) }
+                .overlay(alignment: .topTrailing) {
+                    if domeMode && !dome.hasOutput {
+                        Circle().fill(Look.shutter).frame(width: 11, height: 11).offset(x: 4, y: -4)
+                    }
+                }
+                .contentShape(Rectangle())
         }
-        .disabled(running)
+        .accessibilityLabel("Capture settings")
+        .accessibilityValue(domeMode ? (dome.hasOutput ? "Light dome" : "Light dome, not connected") : "Manual")
+        .disabled(busy)
+        .opacity(busy ? 0.4 : 1)
+        .frame(width: 110, alignment: .leading)
     }
 
     private var controls: some View {
         VStack(spacing: 12) {
-            if domeMode { domeRow }
             HStack(spacing: 12) {
                 Button { focusSlider.toggle() } label: {
                     Image(systemName: focusSlider ? "scope" : "sun.max")
-                        .frame(width: 30, height: 30)
-                        .background(Color.white.opacity(0.15), in: Circle())
+                        .frame(width: 40, height: 40)
+                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Look.edge) }
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel(focusSlider ? "Slider sets focus; switch to brightness" : "Slider sets brightness; switch to focus")
                 if focusSlider {
                     Slider(value: Binding(get: { Double(camera.lensPosition) }, set: { camera.setFocus(Float($0)) }), in: 0...1)
                         .disabled(camera.isLocked)
                     Text(camera.manualFocus ? String(format: "%.2f", camera.lensPosition) : "AF")
-                        .font(.caption.monospacedDigit()).frame(width: 34)
+                        .font(.inter(.caption)).monospacedDigit().frame(width: 36)
                 } else {
                     Slider(value: Binding(get: { Double(camera.exposureBias) }, set: { camera.setBias(Float($0)) }), in: -3...2)
                         .disabled(camera.isLocked)
-                    Text(String(format: "%+.1f", camera.exposureBias)).font(.caption.monospacedDigit()).frame(width: 34)
+                    Text(String(format: "%+.1f", camera.exposureBias)).font(.inter(.caption)).monospacedDigit().frame(width: 36)
                 }
                 Button {
                     camera.setLocked(!camera.isLocked)
                 } label: {
                     Label(camera.isLocked ? "Locked" : "Lock", systemImage: camera.isLocked ? "lock.fill" : "lock.open")
-                        .font(.subheadline.bold())
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(camera.isLocked ? Color.yellow : Color.white.opacity(0.2), in: Capsule())
-                        .foregroundStyle(camera.isLocked ? .black : .white)
+                        .font(.inter(.subheadline, .medium))
+                        .padding(.horizontal, 12).frame(minHeight: 40)
+                        .background(camera.isLocked ? Look.blue : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay { if !camera.isLocked { RoundedRectangle(cornerRadius: 8).strokeBorder(Look.edge) } }
+                        .foregroundStyle(.white)
                 }
-                .disabled(running)
+                .disabled(busy)
             }
             HStack {
-                Picker("Interval", selection: Binding(get: { domeMode ? domeTag : interval },
-                                                      set: { v in if v == domeTag { domeMode = true } else { domeMode = false; interval = v } })) {
-                    ForEach(intervals, id: \.1) { Text($0.0).tag($0.1) }
-                    Text("Dome").tag(domeTag)
-                }
-                .pickerStyle(.menu)
-                .tint(.white)
-                .disabled(running)
-                .frame(width: 110, alignment: .leading)
+                settingsButton
                 Spacer()
                 shutter
                 Spacer()
@@ -318,17 +419,17 @@ struct CaptureView: View {
         }
         .foregroundStyle(.white)
         .padding()
-        .background(.ultraThinMaterial.opacity(0.9))
+        .background(Look.panel.ignoresSafeArea(edges: .bottom))
     }
 
     private var shutter: some View {
         Button(action: shutterTapped) {
             ZStack {
-                Circle().stroke(.white, lineWidth: 4).frame(width: 74, height: 74)
-                if (interval > 0 || domeMode) && (running || countdown > 0) {
-                    RoundedRectangle(cornerRadius: 6).fill(.red).frame(width: 30, height: 30)
+                Circle().stroke(.white, lineWidth: 2.5).frame(width: 74, height: 74)
+                if (interval > 0 || domeMode) && busy {
+                    RoundedRectangle(cornerRadius: 6).fill(Look.shutter).frame(width: 30, height: 30)
                 } else {
-                    Circle().fill(interval > 0 || domeMode ? Color.red : Color.white).frame(width: 60, height: 60)
+                    Circle().fill(interval > 0 || domeMode ? Look.shutter : Color.white).frame(width: 62, height: 62)
                 }
             }
         }
@@ -336,17 +437,26 @@ struct CaptureView: View {
     }
 
     private func shutterTapped() {
+        // a second press stops a run or cancels the start timer
+        if busy { stopInterval(); return }
         if domeMode {
-            if running { stopInterval() } else { startDome() }
+            domeMessage = nil
+            dome.refresh()
+            guard dome.hasOutput else { showSettings = true; return }
+            // With the framing LED on, focus and exposure are locked after the countdown (in startDome), when a cloth
+            // over the dome keeps the room light out. Without that LED it would be dark by then, so lock now.
+            dome.showPreview()
+            if !dome.previewOn && !camera.isLocked { camera.setLocked(true) }
+            startCountdown { startDome() }
             return
         }
         if !camera.isLocked { camera.setLocked(true) }
-        if interval == 0 {
-            shoot()
-            return
-        }
-        if running || countdown > 0 { stopInterval(); return }
-        countdown = 3
+        if interval == 0 { shoot() } else { startCountdown { startInterval() } }
+    }
+
+    /// Start timer: counts down the chosen 5–20 s, then starts the run. stopInterval() cancels it.
+    private func startCountdown(then start: @escaping () -> Void) {
+        countdown = CaptureSettings.validStartDelay(startDelay)
         AudioServicesPlaySystemSound(1103)
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { t in
             countdown -= 1
@@ -354,11 +464,17 @@ struct CaptureView: View {
                 AudioServicesPlaySystemSound(1103)
             } else {
                 t.invalidate()
-                running = true
-                shoot()
-                timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { _ in shoot() }
+                timer = nil
+                start()
             }
         }
+    }
+
+    /// Manual mode with a time between photos: one photo now, then one every `interval` seconds.
+    private func startInterval() {
+        running = true
+        shoot()
+        timer = Timer.scheduledTimer(withTimeInterval: max(1, interval), repeats: true) { _ in shoot() }
     }
 
     @discardableResult
@@ -374,13 +490,14 @@ struct CaptureView: View {
     private func startDome() {
         domeMessage = nil
         dome.refresh()
-        guard dome.hasOutput else { showDomeSettings = true; return }
+        guard dome.hasOutput else { showSettings = true; return }
         // lock with the framing LED still on, so exposure fits one LED
         if !camera.isLocked { camera.setLocked(true) }
         running = true
         let count = dome.ledCount
         dome.log("run started: \(count) LEDs, \(dome.settleMS) ms light, camera \(camera.exposureText)")
         domeTask = Task { @MainActor in
+            camera.keepPortrait()
             // give the lock a moment to apply before the framing LED goes off
             try? await Task.sleep(for: .milliseconds(150))
             var current = 0
@@ -430,9 +547,9 @@ struct CaptureView: View {
 
     private func message(_ title: String, _ text: String) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: "camera.fill").font(.largeTitle)
-            Text(title).font(.headline)
-            Text(text).font(.footnote).multilineTextAlignment(.center).foregroundStyle(.secondary)
+            Image(systemName: "camera").font(.largeTitle.weight(.light))
+            Text(title).font(.inter(.title2, .thin))
+            Text(text).font(.inter(.footnote)).multilineTextAlignment(.center).foregroundStyle(Look.dim)
         }
         .foregroundStyle(.white).padding(40)
     }

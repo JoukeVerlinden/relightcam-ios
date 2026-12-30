@@ -58,6 +58,9 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     var lensPosition: Float = 0.5
     /// focus set with the slider instead of autofocus
     private(set) var manualFocus = false
+    /// white balance gains (red, green, blue) to lock to instead of the automatic ones, so that a colour
+    /// calibration made under the same light keeps its value
+    @ObservationIgnored var fixedWhiteBalance: [Double]?
     /// each lens's zoom (0.5, 1, 2…5), measured from the cameras' fields of view
     @ObservationIgnored private var lensBase: [Lens: CGFloat] = [:]
 
@@ -209,6 +212,10 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         }
     }
 
+    /// Saves the next photos upright, whatever the phone's tilt: lying flat on a dome it has no reliable "up",
+    /// and the dome's light directions count from the top of the phone.
+    func keepPortrait() { captureRotation = 90 }
+
     func setLocked(_ lock: Bool) {
         let angle = rotationCoordinator?.videoRotationAngleForHorizonLevelCapture ?? 90
         captureRotation = angle.isFinite ? angle : 90
@@ -218,7 +225,12 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             if lock {
                 if dev.isFocusModeSupported(.locked) && dev.focusMode != .locked { dev.focusMode = .locked }
                 if dev.isExposureModeSupported(.locked) { dev.exposureMode = .locked }
-                if dev.isWhiteBalanceModeSupported(.locked) { dev.whiteBalanceMode = .locked }
+                if let g = self.fixedWhiteBalance, g.count == 3, dev.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
+                    let v = g.map { min(max(Float($0), 1), dev.maxWhiteBalanceGain) }
+                    dev.setWhiteBalanceModeLocked(with: .init(redGain: v[0], greenGain: v[1], blueGain: v[2]), completionHandler: nil)
+                } else if dev.isWhiteBalanceModeSupported(.locked) {
+                    dev.whiteBalanceMode = .locked
+                }
             } else {
                 // a focus set by hand stays; otherwise back to autofocus
                 if !self.manualFocus && dev.isFocusModeSupported(.continuousAutoFocus) { dev.focusMode = .continuousAutoFocus }
@@ -227,6 +239,13 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             }
             dev.unlockForConfiguration()
         }
+    }
+
+    /// Settings of the photo just taken, to see later whether a calibration fits it.
+    func setup(width: Int, height: Int) -> CaptureSetup {
+        let g = device?.deviceWhiteBalanceGains
+        return CaptureSetup(width: width, height: height, zoom: Double(zoom),
+                            whiteBalance: g.map { [Double($0.redGain), Double($0.greenGain), Double($0.blueGain)] })
     }
 
     func setBias(_ b: Float) {

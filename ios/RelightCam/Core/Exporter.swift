@@ -46,6 +46,16 @@ enum Exporter {
             }
         }
         let rti = project.meta.rti
+        var notes = ""
+        if let c = project.meta.pallet {
+            if !c.observed.isEmpty {
+                try c.csv.write(to: dir.appendingPathComponent("calibration.csv"), atomically: true, encoding: .utf8)
+                notes += "calibration.csv           the 12 patches of the colour card: photo, reference and colour difference (ΔE00).\n"
+            }
+            notes += String(format: "Scale: %.5f mm per photo pixel, from the 50 mm marks on the calibration pallet.\n", c.mmPerPixel)
+            if let from = c.takenFrom { notes += "The pallet was scanned in: \(from)\n" }
+        }
+        if let ref = rti?.colour { notes += "Colours corrected with: \(ref)\n" }
         let readme = """
         relightCam export — \(project.meta.name)
 
@@ -53,6 +63,7 @@ enum Exporter {
                                   \(rti?.width ?? 0)×\(rti?.height ?? 0), fitted from \(rti?.lightsUsed ?? 0) photos.
         normals.png               photometric-stereo normal map (x right, y up, z towards the camera).
         index.html                OpenLIME viewer (from cnr-isti-vclab/relight/demo).
+        \(notes)
 
         Browsers block local files, so serve the folder instead of double-clicking index.html:
             cd "<this folder>" && python3 -m http.server 8000

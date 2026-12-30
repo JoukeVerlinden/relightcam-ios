@@ -38,7 +38,7 @@ Also new since 1.1: relightCam can run a light dome over a USB cable, so dome ca
 ## Version 1.3
 
 1.2 waited for review from 18 to 21 November 2026 without being picked up. On 21 November the user had it removed from review (Developer Rejected), the version renamed to 1.3 and build 2611211725 attached, which carries:
-- the new app icon (tools/make_icon.swift): two rings of dome LEDs from 60 pt up, one ring below, with dark and tinted versions;
+- the new app icon (tools/make_icon.py): the dome from above from 60 pt up, only its top below, with dark and tinted versions;
 - no cut-off labels in the 2D and cloth viewers on narrow screens (375 pt iPhones, the iPhone Duo's outer screen);
 - the light dome in plain words in the app (no MIDI terms);
 - everything that was in 1.2 (the iOS 17 icon fix).

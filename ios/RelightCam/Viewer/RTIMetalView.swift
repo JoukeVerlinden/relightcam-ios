@@ -50,7 +50,7 @@ fragment float4 fmain(VOut in [[stage_in]],
     float sc = min(vs.x / is.x, vs.y / is.y) * u[4];
     float2 origin = (vs - is * sc) * 0.5 + float2(u[5], u[6]);
     float2 uv = (in.pos.xy - origin) / (is * sc);
-    if (uv.x < 0 || uv.y < 0 || uv.x > 1 || uv.y > 1) return float4(0.06, 0.06, 0.07, 1);
+    if (uv.x < 0 || uv.y < 0 || uv.x > 1 || uv.y > 1) return float4(0.11, 0.11, 0.11, 1);
 
     int mode = int(u[7]);
     float3 L = float3(u[8], u[9], u[10]);
@@ -276,7 +276,7 @@ struct RTIMetalView: UIViewRepresentable {
         let v = MTKView()
         v.device = MTLCreateSystemDefaultDevice()
         v.colorPixelFormat = .bgra8Unorm
-        v.clearColor = MTLClearColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1)
+        v.clearColor = MTLClearColor(red: 0.11, green: 0.11, blue: 0.11, alpha: 1)
         v.enableSetNeedsDisplay = true
         v.isPaused = true
         v.framebufferOnly = true

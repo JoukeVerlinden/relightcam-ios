@@ -167,7 +167,7 @@ struct ClothMetalView: UIViewRepresentable {
         v.depthStencilPixelFormat = .depth32Float
         v.sampleCount = 4
         v.preferredFramesPerSecond = 60
-        v.clearColor = MTLClearColor(red: 0.09, green: 0.09, blue: 0.1, alpha: 1)
+        v.clearColor = MTLClearColor(red: 0.11, green: 0.11, blue: 0.11, alpha: 1)
         let c = context.coordinator
         c.view = v
         c.model = model

@@ -20,8 +20,18 @@ final class DomeMIDI {
     /// nil sends to every output
     var selectedOutput: MIDIUniqueID? { didSet { defaults.set(selectedOutput.map { Int($0) }, forKey: "dome.output") } }
     var ledCount: Int { didSet { defaults.set(ledCount, forKey: "dome.ledCount") } }
-    /// how long each LED is lit before the exposure that is saved starts (the "flash" time)
-    var settleMS: Int { didSet { defaults.set(settleMS, forKey: "dome.settleMS") } }
+    /// how long each LED is lit before the exposure that is saved starts (the "flash" time);
+    /// never below `minSettleMS`, whichever way it is set
+    var settleMS: Int {
+        didSet {
+            if settleMS < Self.minSettleMS { settleMS = Self.minSettleMS }
+            defaults.set(settleMS, forKey: "dome.settleMS")
+        }
+    }
+    /// Shortest light time before a photo: 20 ms, tested on the UAntwerpen dome. Note On has to cross USB MIDI
+    /// and the Arduino's loop and `strip.show()` before the LED is on; the frame wait after the light time
+    /// then still makes sure the saved frame was exposed entirely under the LED.
+    static let minSettleMS = 20
     /// LED that stays on while framing, so focus and exposure can be set (0-based)
     var previewLED: Int { didSet { defaults.set(previewLED, forKey: "dome.previewLED") } }
     var previewOn: Bool { didSet { defaults.set(previewOn, forKey: "dome.previewOn") } }
@@ -32,7 +42,7 @@ final class DomeMIDI {
     /// give dome photos the direction of their LED, so the sphere isn't needed
     var useLights: Bool { didSet { defaults.set(useLights, forKey: "dome.useLights") } }
     var lightsAreCustom: Bool { defaults.string(forKey: "dome.lightsName") != nil }
-    static let defaultLightsName = "UAntwerpen dome, 24 LEDs"
+    static let defaultLightsName = "UAntwerpen textile dome, 60 LEDs"
     private(set) var lit: Int?
     private(set) var lastError: String?
     /// Debug builds print dome events to the console.
@@ -56,7 +66,7 @@ final class DomeMIDI {
         self.defaults = defaults
         customLightsURL = lightsFile ?? Self.defaultCustomLightsURL
         ledCount = (defaults.object(forKey: "dome.ledCount") as? Int) ?? 24
-        settleMS = (defaults.object(forKey: "dome.settleMS") as? Int) ?? 200
+        settleMS = max(Self.minSettleMS, (defaults.object(forKey: "dome.settleMS") as? Int) ?? 200)
         previewLED = (defaults.object(forKey: "dome.previewLED") as? Int) ?? 0
         previewOn = (defaults.object(forKey: "dome.previewOn") as? Bool) ?? true
         velocity = (defaults.object(forKey: "dome.velocity") as? Int) ?? 127
@@ -90,6 +100,8 @@ final class DomeMIDI {
         } else if let url = Bundle.main.url(forResource: "DomeDefault.lp", withExtension: "txt"),
                   let text = try? String(contentsOf: url, encoding: .utf8) {
             lights = try? LightPositions.parse(text, name: Self.defaultLightsName)
+            // until someone sets a number of LEDs, it is that of the built-in dome
+            if let l = lights, defaults.object(forKey: "dome.ledCount") == nil { ledCount = min(l.count, Self.maxLEDs) }
         } else {
             lights = nil
         }
@@ -267,7 +279,7 @@ final class DomeMIDI {
             if Task.isCancelled { reason = .cancelled; break }
             progress(n)
             ledOn(n)
-            try? await Task.sleep(for: .milliseconds(max(0, settleMS)))
+            try? await Task.sleep(for: .milliseconds(max(Self.minSettleMS, settleMS)))
             if Task.isCancelled { reason = .cancelled; break }
             let t = Date()
             guard await waitLit() else { reason = Task.isCancelled ? .cancelled : .noFrames; break }

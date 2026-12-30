@@ -25,8 +25,8 @@ CC 123 still ends dark. It never lights two LEDs at once.
 For each LED *n* from 0 to *count* − 1:
 
 1. Note On *n*.
-2. Keep it lit for the light time (default 200 ms; settable in steps of 10 ms up to 100 ms, then 50 ms up
-   to 2 s). Even at 0–30 ms the photo stays correct, because step 3 still waits for a fully lit frame.
+2. Keep it lit for the light time (default 200 ms, minimum 20 ms, tested on the UAntwerpen dome; settable in
+   steps of 10 ms up to 100 ms, then 50 ms up to 2 s). Step 3 still waits for a fully lit frame.
 3. Wait for a camera frame whose exposure started after step 2 (frame timestamp ≥ now + exposure
    time), so the whole frame is lit by LED *n*. At most one photo is still being written at that
    point, so the camera never runs out of buffers.
@@ -35,7 +35,7 @@ For each LED *n* from 0 to *count* − 1:
 
 A run starts and ends with all LEDs off, and stops (all off) on Stop, when leaving the screen, or when
 the camera stops delivering frames. With the default light time and 30 fps, one LED takes about
-0.3–0.4 s, so the current 24-LED dome takes roughly 8–10 seconds.
+0.3–0.4 s, so a 24-LED dome takes roughly 8–10 seconds and a 60-LED dome 20–25 seconds.
 
 On an iPhone (iJouke (2), real camera, simulated dome) the frame for each LED arrived 45–75 ms after
 the light time, so a 24-LED run took 6.5 s. If the timestamps can't be compared, the third frame after the
@@ -47,8 +47,8 @@ so the sphere is optional.
 ## Light positions (.lp)
 
 The dome's light positions come from a relight `.lp` file: line *n* of the list is LED *n*. The app ships
-with the current UAntwerpen dome (24 LEDs, `RelightCam/Capture/DomeDefault.lp.txt`, rings at about 80°,
-65°, 50° and 35° elevation, six LEDs each), and the dome settings can import another `.lp` (its number of
+with the UAntwerpen textile dome (60 LEDs, `RelightCam/Capture/DomeDefault.lp.txt`; the first dome with 24 LEDs
+is in [`../dome/uantwerpen-dome-24.lp`](../dome/uantwerpen-dome-24.lp)), and the dome settings can import another `.lp` (its number of
 lights becomes the LED count) or go back to the default. With **Give photos these directions** on, every
 dome photo gets its LED's direction as soon as it is saved, so the project can build an RTI without a
 sphere; marking the sphere afterwards replaces them. The project screen says where its directions came
@@ -56,23 +56,54 @@ from, and the .lp export writes them out again.
 
 The file's x and y axes must match the photos: x to the right of the photo, y to its top, z towards the
 camera (relight's convention). If the phone is mounted rotated relative to the calibration, the directions
-are rotated too.
+are rotated too. Dome photos are always saved upright (portrait), because a phone that lies flat has no
+reliable "up": the top of the photo is the top of the phone.
+
+### The 60-LED textile dome
+
+The directions are calculated from the drawings, not measured: a dome with a 150 mm radius that stands on the
+cloth, seen from the middle of the cloth. LED 1 is the LED under the phone clamp, and the phone points away from
+it with its camera over the opening, so LED 1 is at the **bottom** of the photo.
+
+Check this once on the real dome, because a file that is turned makes hollows look like bumps. Put something
+upright, such as a pen cap, in the middle and frame with LED 1 on: the shadow must fall towards the top of the
+photo. With LED 53 (lowest ring, same side) it is longer and points the same way. If it falls elsewhere, the
+phone or the numbering differs from the drawings. Then run once and watch that the LEDs light in order.
 
 ## In the app
 
-1. Capture screen › interval menu (bottom left) › **Dome**.
-2. Connect the dome's Arduino with a USB cable; it appears in the dome row by itself. Tap the row to check
-   the light positions, the number of LEDs (default 24), brightness and the light time before each photo.
-3. The framing LED stays on while you frame: pinch to zoom, tap to focus (or switch the slider to focus
-   with the ◎ button and set it by hand, e.g. while zoomed in), then **Lock**.
-4. Press the red button. The run shows "LED *n* of *count*"; the red square stops it.
+1. Capture screen › settings button left of the red button › Mode › **UA dome** (the default). The same screen sets the
+   start timer (5, 10, 15 or 20 s of countdown before the first photo, e.g. to lay a cloth over the dome).
+2. Connect the dome's Arduino with a USB cable; it is found by itself, and the red dot on the settings
+   button goes away. The settings also hold the light positions, the number of LEDs (default 60), brightness and the light time before each photo.
+3. The framing LED stays on while you frame, and the app locks focus and exposure with it after the start timer: pinch to zoom, tap to focus (or switch the slider to focus
+   with the ◎ button and set it by hand, e.g. while zoomed in), then **Lock** if you want to keep exactly those values.
+4. Press the red button. After the start timer the run shows "LED *n* of *count*"; the red square stops it.
+
+## Arduino Nano ESP32 + 60 WS2812B LEDs
+
+[`../dome/relightcam_dome/relightcam_dome.ino`](../dome/relightcam_dome/relightcam_dome.ino) also drives the
+60-LED dome: data on D2, RGB LEDs in GRB order, white made of red, green and blue. No patch is needed.
+
+1. In the Arduino IDE, open **Boards Manager** and install **esp32 by Espressif Systems**, version 3 or later. The
+   package "Arduino ESP32 Boards" is based on an older version without USB MIDI.
+2. Open **Library Manager** and install **Adafruit NeoPixel**.
+3. Open `relightcam_dome.ino` from its folder (`esp32_pins.cpp` next to it is needed too).
+4. Pick **Tools › Board › esp32 › Arduino Nano ESP32** and leave the other board options as they are
+   (USB Mode "Normal mode (TinyUSB)").
+5. Upload. If the port doesn't show up, double-press RESET and try again.
+
+The sketch compiles and links for this board with package 3.3.13 and NeoPixel 1.16.0. It hasn't run on the board yet.
+If the light isn't white or the wrong LEDs light, the strip is probably RGBW: set `RGBW` to `true`.
+
+The sketch lights one LED at a time, so the phone can power the dome. Don't light all 60 at full brightness from USB.
 
 ## Arduino UNO R4 WiFi + RGBW NeoPixels
 
 [`../dome/relightcam_dome/relightcam_dome.ino`](../dome/relightcam_dome/relightcam_dome.ino) drives a
 WS2812B-style RGBW strip (GRBW order) on pin 6, lights only the white channel, and logs every LED change
 to its USB serial port at 115200 baud. Wired to the iPhone it appears as a USB MIDI device; the board
-shows up in the app's dome row as soon as it is plugged in. An iPhone with
+shows up in the app's capture settings as soon as it is plugged in. An iPhone with
 Lightning needs the Lightning to USB 3 Camera Adapter.
 
 Out of the box the UNO R4 can be a USB keyboard but not a USB MIDI device: its core builds TinyUSB with

@@ -1,0 +1,97 @@
+name: iOS app check
+
+on:
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios-check.yml']
+  push:
+    branches: [relightcam]
+    paths: ['ios/**', '.github/workflows/ios-check.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  maths:
+    runs-on: macos-26-intel # the Arm Macs were never assigned to this job (GitHub capacity)
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Drawing of the dome
+        run: |
+          mkdir -p /tmp/dp && cp tools/domeplan_test.swift /tmp/dp/main.swift
+          swiftc RelightCam/Core/DomePlan.swift RelightCam/Core/LightPositions.swift /tmp/dp/main.swift -o /tmp/dp/test && /tmp/dp/test
+
+      - name: Pallet maths
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/pt && cp tools/pallet_test.swift /tmp/pt/main.swift
+          swiftc -O RelightCam/Core/PalletCalibration.swift /tmp/pt/main.swift -o /tmp/pt/test && /tmp/pt/test
+
+      - name: Light detection and RTI fit
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/rc && cp tools/pipeline_test.swift /tmp/rc/main.swift
+          swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/rc/main.swift -o /tmp/rc/test && /tmp/rc/test /tmp/rc/out
+
+      - name: Even light and joining scans
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/jn && cp tools/join_test.swift /tmp/jn/main.swift
+          swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/jn/main.swift -o /tmp/jn/test && /tmp/jn/test RelightCam/Capture/DomeDefault.lp.txt /tmp/jn/out
+
+      - name: Photos and .lp file
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/lm && cp tools/lp_match_test.swift /tmp/lm/main.swift
+          swiftc RelightCam/Core/LightPositions.swift RelightCam/Core/LightFileMatch.swift /tmp/lm/main.swift -o /tmp/lm/test && /tmp/lm/test
+
+      - name: Dome sequence over MIDI
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/dt && cp tools/dome_test.swift /tmp/dt/main.swift
+          swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /tmp/dt/main.swift -o /tmp/dt/test && /tmp/dt/test
+
+  app:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build the app for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project RelightCam.xcodeproj -scheme RelightCam -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO build | grep -E "error:|warning:|BUILD" | sort -u
+
+      - name: Pallet photos to RTI
+        run: |
+          mkdir -p /tmp/pr && cp tools/pallet_rti_test.swift /tmp/pr/main.swift
+          swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/pr/main.swift -o /tmp/pr/test && /tmp/pr/test /tmp/pr/out
+
+      - name: Screenshots of every screen
+        run: tools/screenshots.sh "$RUNNER_TEMP/dd" /tmp/pr/out/Projects /tmp/shots
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: screenshots
+          path: /tmp/shots
+
+      - name: Small copies in the log (for tools that can read the log but not the artifact)
+        run: |
+          for f in /tmp/shots/*.jpg; do
+            sips -Z 1100 -s formatOptions 45 "$f" --out /tmp/small.jpg > /dev/null
+            echo "::group::$(basename "$f")"; base64 -i /tmp/small.jpg | fold -w 4000; echo; echo "::endgroup::"
+          done

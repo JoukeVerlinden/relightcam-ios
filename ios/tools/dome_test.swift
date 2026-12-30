@@ -52,6 +52,8 @@ dome.selectedOutput = dome.outputs.first { $0.name == "Fake dome" }?.id
 
 let count = 55
 dome.ledCount = count
+dome.settleMS = 0
+check(dome.settleMS == DomeMIDI.minSettleMS && DomeMIDI.minSettleMS == 20, "light time of 0 ms becomes the minimum, 20 ms")
 dome.settleMS = 40
 
 Task { @MainActor in
@@ -134,10 +136,11 @@ Task { @MainActor in
     // light positions (.lp)
     let lpURL = URL(fileURLWithPath: "RelightCam/Capture/DomeDefault.lp.txt")
     if let text = try? String(contentsOf: lpURL, encoding: .utf8), let l = try? LightPositions.parse(text, name: "default") {
-        let d0 = l.directions[0], d23 = l.directions[23]
-        check(l.count == 24, "default .lp: 24 LEDs (\(l.count))")
-        check(abs(d0[0] - 0.150384) < 1e-6 && abs(d0[1] - 0.086824) < 1e-6 && abs(d0[2] - 0.984808) < 1e-6, "default .lp (v4): LED 1 = (0.150, 0.087, 0.985)")
-        check(abs(d23[0] - 0.709406) < 1e-6 && abs(d23[1] - 0.409576) < 1e-6 && abs(d23[2] - 0.573576) < 1e-6, "default .lp (v4): LED 24 = (0.709, 0.410, 0.574)")
+        let d0 = l.directions[0], d52 = l.directions[52]
+        check(l.count == 60, "default .lp: 60 LEDs (\(l.count))")
+        check(l.directions.allSatisfy { $0[2] > 0 }, "default .lp: every LED above the cloth")
+        check(abs(d0[0]) < 1e-4 && abs(d0[1] + 0.42926) < 1e-4 && abs(d0[2] - 0.90318) < 1e-4, "default .lp: LED 1 high, at the bottom of the photo (0, -0.429, 0.903)")
+        check(abs(d52[0]) < 1e-4 && abs(d52[1] + 0.99892) < 1e-4 && abs(d52[2] - 0.04649) < 1e-4, "default .lp: LED 53 low, on the same side (0, -0.999, 0.046)")
         let lens = l.directions.map { ($0[0] * $0[0] + $0[1] * $0[1] + $0[2] * $0[2]).squareRoot() }
         check(lens.allSatisfy { abs($0 - 1) < 1e-6 }, "default .lp: all unit vectors")
     } else {

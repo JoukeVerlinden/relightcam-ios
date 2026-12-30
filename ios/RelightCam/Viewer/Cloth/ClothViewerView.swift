@@ -25,11 +25,15 @@ extension Project {
             let w = Float(Double(fw) * mm / 1000)
             return (SIMD2(w, w * aspect), "from the imported RTI")
         }
+        if let p = meta.pallet, p.mmPerPixel > 0 {
+            let w = Float(Double(fw) * p.mmPerPixel / 1000)
+            return (SIMD2(w, w * aspect), "from the 50 mm marks on the pallet")
+        }
         if let d = meta.sphereDiameterMM, d > 0, let s = meta.sphere, s.r > 0 {
             let w = Float(Double(fw) * d / (2 * s.r) / 1000)
             return (SIMD2(w, w * aspect), String(format: "from the %.0f mm sphere", d))
         }
-        return (SIMD2(0.30, 0.30 * aspect), "assumed: enter the sphere diameter under Sphere & lights")
+        return (SIMD2(0.30, 0.30 * aspect), "assumed: enter the sphere diameter under Sphere and lights")
     }
 }
 
@@ -107,15 +111,15 @@ struct ClothViewerView: View {
                 .id("\(model.settings.verso ?? "")|\(sample.size)")
                 .ignoresSafeArea()
             if let e = model.error {
-                Text(e).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)).padding()
+                Text(e).font(.inter(.footnote)).foregroundStyle(Look.ink).padding().toolPanel().padding()
             }
             if model.exporting {
-                ProgressView("Preparing 3D model…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                ProgressView("Preparing 3D model…").font(.inter(.footnote)).padding().toolPanel()
             }
             if model.arMode, let h = model.arHint {
                 VStack {
-                    Text(h).font(.footnote.bold()).padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
+                    Text(h).font(.inter(.footnote, .medium)).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 8))
                         .padding(.top, 8)
                     Spacer()
                 }
@@ -124,11 +128,9 @@ struct ClothViewerView: View {
             }
             if showPanel && !showMask { panel.environment(\.colorScheme, .dark) }
         }
-        .navigationTitle(model.arMode ? "AR" : "3D cloth")
+        .navigationTitle("") // the buttons leave no room for one
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.black.opacity(0.55), for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .greyRoom()
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Group {
@@ -136,7 +138,7 @@ struct ClothViewerView: View {
                 Button { showSettings = true } label: { Image(systemName: "slider.horizontal.3") }
                 Button { model.arMode.toggle() } label: {
                     Image(systemName: "arkit").symbolVariant(model.arMode ? .fill : .none)
-                        .foregroundStyle(model.arMode ? Color.yellow : Color.primary)
+                        .foregroundStyle(model.arMode ? Look.ray : Color.primary)
                 }
                 .disabled(!model.arAvailable)
                 Button { model.exportRequest += 1 } label: { Image(systemName: "square.and.arrow.up") }
@@ -210,11 +212,14 @@ struct ClothViewerView: View {
                         Button { model.settings.support = sup } label: {
                             VStack(spacing: 2) {
                                 Image(systemName: sup.symbol).font(.system(size: 17))
-                                Text(sup.title).font(.caption2)
+                                Text(sup.title).font(.inter(.caption2, .medium)).fixedSize()
                             }
-                            .frame(width: 62, height: 44)
-                            .background(model.settings.support == sup ? Color.accentColor.opacity(0.45) : Color.white.opacity(0.08),
-                                        in: RoundedRectangle(cornerRadius: 8))
+                            .padding(.horizontal, 7)
+                            .frame(minWidth: 62, minHeight: 44)
+                            .foregroundStyle(model.settings.support == sup ? Color.white : Look.ink)
+                            .background(model.settings.support == sup ? Look.blue : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay { if model.settings.support != sup { RoundedRectangle(cornerRadius: 8).strokeBorder(Look.edge) } }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -259,17 +264,16 @@ struct ClothViewerView: View {
             }
             HStack {
                 if model.settings.support != .board {
-                    Button { model.resetCloth += 1 } label: { Label("Reset cloth", systemImage: "arrow.counterclockwise") }
-                    Button { model.paused.toggle() } label: { Image(systemName: model.paused ? "play.fill" : "pause.fill") }
+                    Button { model.resetCloth += 1 } label: { Label("Reset cloth", systemImage: "arrow.counterclockwise") }.buttonStyle(.boxSmall)
+                    Button { model.paused.toggle() } label: { Image(systemName: model.paused ? "play.fill" : "pause.fill") }.buttonStyle(.boxSmall)
                 }
                 Spacer()
-                Text(model.stats).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                Text(model.stats).font(.inter(.caption2)).monospacedDigit().foregroundStyle(Look.dim)
             }
-            .font(.caption.bold())
-            Text(hint).font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            Text(hint).font(.inter(.caption2)).foregroundStyle(Look.dim).frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .toolPanel()
         .padding(.horizontal, 8)
         .padding(.bottom, 4)
     }
@@ -278,12 +282,12 @@ struct ClothViewerView: View {
         if model.arMode {
             return model.settings.lightMode == .headlamp
                 ? "Headlamp: the light comes from your iPhone. Walk around the textile to relight it."
-                : "Drag the cloth to move it · long-press to pin · drag beside it to turn it · tap a surface to move it there."
+                : "Drag the cloth to move it, long-press to pin. Drag beside it to turn it, tap a surface to move it there."
         }
-        if model.settings.support == .board { return "Drag to turn the board · pinch to zoom · drag the light dome to move the lamp." }
+        if model.settings.support == .board { return "Drag to turn the board, pinch to zoom. Drag the light dome to move the lamp." }
         switch model.tool {
-        case .move: return "Drag the cloth to move it · long-press to pin · tap a pin to remove it · drag empty space to turn around."
-        case .pin: return "Tap the cloth to pin it · drag a point and let go on the form to pin it there · tap a pin to remove it."
+        case .move: return "Drag the cloth to move it, long-press to pin, tap a pin to remove it. Drag empty space to turn around."
+        case .pin: return "Tap the cloth to pin it. Drag a point and let go on the form to pin it there. Tap a pin to remove it."
         case .smooth: return "Stroke over the cloth to smooth it onto the form, like pressing it flat by hand."
         }
     }
@@ -335,9 +339,7 @@ struct ClothViewerView: View {
     }
 
     private func chip(_ text: String, _ symbol: String) -> some View {
-        Label(text, systemImage: symbol).font(.caption.bold()).lineLimit(1)
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Color.white.opacity(0.1), in: Capsule())
+        Label(text, systemImage: symbol).lineLimit(1).modifier(BoxLook(small: true))
     }
 }
 
@@ -354,15 +356,14 @@ struct LightDomeControl: View {
             let rho = cos(elevation * .pi / 180)
             let p = CGPoint(x: c.x + CGFloat(rho * cos(azimuth * .pi / 180)) * r, y: c.y - CGFloat(rho * sin(azimuth * .pi / 180)) * r)
             ZStack {
-                Circle().fill(Color.black.opacity(0.35))
-                Circle().stroke(Color.white.opacity(0.55), lineWidth: 1)
-                Circle().stroke(Color.white.opacity(0.2), lineWidth: 1).padding(r * 0.5)
+                Circle().stroke(Look.strong, lineWidth: 1)
+                Circle().stroke(Look.strong, style: StrokeStyle(lineWidth: 0.8, dash: [3, 3])).padding(r * 0.5)
                 if orbit {
-                    Circle().stroke(Color.yellow.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                    Circle().stroke(Look.ray, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                         .frame(width: 2 * r * CGFloat(rho), height: 2 * r * CGFloat(rho))
                 } else {
-                    Path { $0.move(to: c); $0.addLine(to: p) }.stroke(Color.yellow.opacity(0.6), lineWidth: 1)
-                    Circle().fill(Color.yellow).frame(width: 12, height: 12).position(p)
+                    Path { $0.move(to: c); $0.addLine(to: p) }.stroke(Look.ray, lineWidth: 1.5)
+                    Circle().fill(Look.blue).overlay(Circle().strokeBorder(.white, lineWidth: 1.5)).frame(width: 14, height: 14).position(p)
                 }
             }
             .contentShape(Circle())
@@ -393,12 +394,12 @@ struct ClothSettingsView: View {
                         HStack {
                             Text("Grain angle")
                             Spacer()
-                            Text(String(format: "%.0f°%@", model.settings.grainAngle, abs(model.settings.grainAngle - 45) < 1 ? " · bias" : ""))
+                            Text(String(format: "%.0f°%@", model.settings.grainAngle, abs(model.settings.grainAngle - 45) < 1 ? " (bias)" : ""))
                                 .foregroundStyle(.secondary).monospacedDigit()
                         }
                         Slider(value: $model.settings.grainAngle, in: 0...90, step: 1)
                         Text("0° = warp vertical (straight grain). 45° = cut on the bias: the fabric stretches and clings more.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.inter(.caption)).foregroundStyle(Look.dim)
                     }
                     Picker("Tiling", selection: $model.settings.tiling) {
                         ForEach(ClothTiling.allCases) { Text($0.title).tag($0) }
@@ -409,9 +410,9 @@ struct ClothSettingsView: View {
                         LabeledContent("Panel height", value: String(format: "%.0f cm", model.settings.panelHeight * 100))
                         Slider(value: $model.settings.panelHeight, in: 0.2...1.6, step: 0.05)
                         Text("The textile repeats over the panel (on the dress form and free cloth; the board always shows the sample itself). Mark the pattern repeat with the scissors (Repeat).")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.inter(.caption)).foregroundStyle(Look.dim)
                     }
-                } header: { Text("Fabric") }
+                } header: { Text("Fabric").formHeading() }
 
                 Section {
                     Toggle("Sheen (silk, metal threads)", isOn: Binding(get: { model.settings.sheenEnabled }, set: { model.settings.sheen = $0 }))
@@ -423,13 +424,13 @@ struct ClothSettingsView: View {
                             Text(p.meta.name).tag(String?.some(p.url.lastPathComponent))
                         }
                     }
-                } header: { Text("Look") } footer: {
+                } header: { Text("Look").formHeading() } footer: {
                     Text("Sheen keeps highlights where they belong when a fold is seen at an angle. It's an approximation: the RTI was captured from straight above.")
                 }
 
                 Section {
                     LabeledContent("Sample size", value: String(format: "%.1f × %.1f cm", sampleSize.x * 100, sampleSize.y * 100))
-                    Text(sampleNote).font(.caption).foregroundStyle(.secondary)
+                    Text(sampleNote).font(.inter(.caption)).foregroundStyle(Look.dim)
                     HStack {
                         TextField("Width in cm (override)", text: $overrideCM).keyboardType(.decimalPad)
                         Button("Set") {
@@ -437,16 +438,20 @@ struct ClothSettingsView: View {
                         }
                         Button("Auto") { model.settings.sampleWidthOverride = nil; overrideCM = "" }
                     }
-                } header: { Text("Real scale") }
+                } header: { Text("Real scale").formHeading() }
 
                 Section {
                     Text("This is a visual study, not a prediction: the drape uses fabric presets, and views at an angle are approximated from a capture taken from above.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.inter(.caption)).foregroundStyle(Look.dim)
                 }
             }
+            .font(.inter(.subheadline))
+            .scrollContentBackground(.hidden)
+            .background(Look.page)
             .navigationTitle("Cloth settings")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .preferredColorScheme(.dark)
     }
 }
